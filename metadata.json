@@ -1,0 +1,6 @@
+{
+  "name": "Ghibli Pixel Valley 3D",
+  "description": "Thế giới thung lũng 3D Pixel Art rộng 90x90m phong cách Ghibli với thảm cỏ gió lùa, cây tán rộng và thông tầng tùy biến ánh sáng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

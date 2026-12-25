@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+:root {
+  --panel-bg: rgba(13, 23, 18, 0.90);
+  --panel-bg-soft: rgba(13, 23, 18, 0.78);
+  --panel-well: rgba(8, 16, 12, 0.92);
+  --panel-border: rgba(220, 232, 203, 0.18);
+  --panel-border-subtle: rgba(220, 232, 203, 0.12);
+  --accent: #dce685;
+  --accent-hover: #ebf39e;
+  --accent-text: #132016;
+  --text-main: #f2f5ea;
+  --text-muted: #aebca2;
+  --active-tab: #2a4030;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--text-main);
+    background: #14221a;
+  }
+}
+
+.font-mono-tabular {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.pixelated-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Custom forest range slider */
+input[type="range"].valley-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(226, 236, 214, 0.22);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].valley-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #16231a;
+  cursor: pointer;
+}
+
+input[type="range"].valley-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #16231a;
+  cursor: pointer;
+}
