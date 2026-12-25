@@ -11,12 +11,16 @@ import {
   TERRAIN_LOD_NEAR_DIST,
   PATH_HALF_WIDTH,
   SNOW_HEIGHT,
+  SEA_LEVEL,
   GRASS_LOD_RADIUS,
+  PROP_LOD_RADIUS,
   TREE_FULL_RADIUS,
   TREE_PROXY_RADIUS,
 } from './worldConfig.js';
 import {
   createTerrainChunkMesh,
+  createTerrainDataTexture,
+  createTerrainMaterial,
   getBiomeAt,
   getBridges,
   getGrassDensity,
@@ -36,6 +40,13 @@ import {
   isNearCityBridge,
   isOnCobbleRoad,
 } from './settlements.js';
+import {
+  worldToCityLocal,
+  isInsideIslandLocal,
+  isInsideMainWallLocal,
+  isOnSandyBeachLocal,
+  GATE_LOCAL,
+} from './cityLayout.js';
 import { createGrassMaterial, createStarTuftGeometry } from './grass.js';
 import {
   buildBroadleafSkeleton,
@@ -55,10 +66,10 @@ const GRASS_POOL_CAP = {
   reed: 1400,
 };
 
-const MACRO_CELL_SIZE = 320; // 6x6 macro cells across 1920m for ultra-low draw-call tree LOD
+const MACRO_CELL_SIZE = 400; // 7x7 macro cells across 2800m for ultra-low draw-call tree LOD
 
 /**
- * Pure placement planner for the 1920x1920m Quest-scale continent across all 5 biomes.
+ * Pure placement planner for the 2800x2800m Quest-scale continent across all 5 biomes.
  * Grass is generated lazily per chunk when camera enters < 160m so boot stays instant!
  */
 export function generateContinentData(seed = 4207) {
@@ -112,13 +123,13 @@ export function generateContinentData(seed = 4207) {
   getChunk(landmark.x, landmark.z)?.trees.push(landmark);
 
   const isInHeroSightline = (x, z) => {
-    // Keep wide opening corridor from South Bridgehead toward Citadel unobstructed
-    if (z > 195 && z < 340 && Math.abs(x) < 42) return true;
-    return Math.hypot(x - landmarkX, z - landmarkZ) < 22.0;
+    // Keep wide opening corridor from SE Bridgehead toward Citadel unobstructed
+    if (z > 160 && z < 480 && x > 140 && x < 480) return true;
+    return Math.hypot(x - landmarkX, z - landmarkZ) < 28.0;
   };
 
-  // Spatial hash for fast O(1) trunk spacing check across 1920m
-  const cellSize = 18;
+  // Spatial hash for fast O(1) trunk spacing check across 2800m
+  const cellSize = 14;
   const spatial = new Map();
   const addSpatial = (t) => {
     const key = `${Math.floor(t.x / cellSize)}_${Math.floor(t.z / cellSize)}`;
@@ -135,7 +146,7 @@ export function generateContinentData(seed = 4207) {
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
           const other = arr[i];
-          const req = other.type === 'landmark' ? Math.max(minDist, 20.0) : minDist;
+          const req = other.type === 'landmark' ? Math.max(minDist, 48.0) : minDist;
           if (Math.hypot(x - other.x, z - other.z) < req) return true;
         }
       }
@@ -144,60 +155,137 @@ export function generateContinentData(seed = 4207) {
   };
   addSpatial(landmark);
 
-  // 2. Populate ~620 lush biome-authentic trees across the 1920m continent
-  const targetTrees = 620;
+  const tmpNorm = new THREE.Vector3();
+
+  // 1b. Lush outer-wall island oaks hugging Mondstadt citadel outside walls (clearing SE bridge & NE beach)
+  for (let i = 0; i < 64; i++) {
+    const angle = (i / 64) * Math.PI * 2;
+    const rad = 186 + (rng() - 0.5) * 26;
+    const lx = Math.cos(angle) * rad;
+    const lz = Math.sin(angle) * (rad * 1.15) - 20;
+    if (isInsideMainWallLocal(lx, lz, 6.0)) continue;
+    if (!isInsideIslandLocal(lx, lz, -12.0)) continue;
+    if (isOnSandyBeachLocal(lx, lz)) continue;
+    if (lz > GATE_LOCAL.lz - 18 && Math.abs(lx) < 30) continue;
+    const cosR = Math.cos(Math.PI / 4);
+    const sinR = Math.sin(Math.PI / 4);
+    const wx = lx * cosR + lz * sinR;
+    const wz = -80 - lx * sinR + lz * cosR;
+    if (isInsideCityOrVillage(wx, wz, 4.0)) continue;
+    if (isOnCobbleRoad(wx, wz, 5.0)) continue;
+    const h = getTerrainHeight(wx, wz, seed);
+    if (h < SEA_LEVEL + 1.5) continue;
+    getTerrainNormal(wx, wz, tmpNorm, seed);
+    if (tmpNorm.y < 0.84 || getTerrainSlope(wx, wz, seed) > 0.62) continue;
+    if (tooClose(wx, wz, 10.5)) continue;
+    const sc = 1.4 + rng() * 0.55;
+    const t = {
+      type: rng() < 0.25 ? 'blossom' : 'oak',
+      x: wx, y: h, z: wz, scale: sc,
+      rotation: rng() * Math.PI * 2,
+      canopyRadius: 4.0 * sc,
+      trunkRadius: 0.5 * sc,
+      seed: Math.floor(rng() * 100000),
+    };
+    allTrees.push(t);
+    addSpatial(t);
+    getChunk(wx, wz)?.trees.push(t);
+  }
+
+  // 2. Populate ~2,050 deterministic clustered trees across 6 species (normal.y >= 0.84!)
+  const targetTrees = 2050;
   let attempts = 0;
-  while (allTrees.length < targetTrees && attempts < 11000) {
+  let steepRejected = 0;
+  while (allTrees.length < targetTrees && attempts < 42000) {
     attempts++;
-    const x = (rng() - 0.5) * (WORLD_SIZE - 260);
-    const z = (rng() - 0.5) * (WORLD_SIZE - 260);
+    const x = (rng() - 0.5) * (WORLD_SIZE - 300);
+    const z = (rng() - 0.5) * (WORLD_SIZE - 300);
 
     const h = getTerrainHeight(x, z, seed);
-    if (h < 1.8 || h > SNOW_HEIGHT - 3.0) continue;
+    if (h < SEA_LEVEL + 1.5 || h > SNOW_HEIGHT + 18.0) continue;
 
-    if (isInsideCityOrVillage(x, z, 10.0)) continue;
-    if (isOnCobbleRoad(x, z, 5.5)) continue;
-    if (isNearCityBridge(x, z, 12.0)) continue;
-    if (getLakeDepthMask(x, z) > 0.05) continue;
+    // Strictly avoid city decks, villages, roads, bridge, lake, Giant Banyan canopy sanctuary
+    if (isInsideCityOrVillage(x, z, 11.0)) continue;
+    const cl = worldToCityLocal(x, z);
+    if (isInsideMainWallLocal(cl.lx, cl.lz, 8.0)) continue;
+    if (isOnCobbleRoad(x, z, 6.0)) continue;
+    if (isNearCityBridge(x, z, 13.0)) continue;
+    if (getLakeDepthMask(x, z) > 0.04) continue;
+    if (Math.hypot(x - landmarkX, z - landmarkZ) < 58.0) continue;
 
     const rInfo = getRiverInfo(x, z, seed);
     if (rInfo.frac < 1.32) continue;
-    if (isNearBridge(x, z, 14.0, seed)) continue;
-    if (getPathDistance(x, z, seed) < PATH_HALF_WIDTH + 4.5) continue;
-    if (getTerrainSlope(x, z, seed) > 0.36) continue;
+    if (isNearBridge(x, z, 13.0, seed)) continue;
+    const pathDist = getPathDistance(x, z, seed);
+    if (pathDist < PATH_HALF_WIDTH + 4.5) continue;
+
+    // Strict terrain normal slope check so ZERO trees spawn on cliff sides!
+    getTerrainNormal(x, z, tmpNorm, seed);
+    if (tmpNorm.y < 0.84 || getTerrainSlope(x, z, seed) > 0.62) {
+      steepRejected++;
+      continue;
+    }
     if (isInHeroSightline(x, z)) continue;
 
-    const grove = fbm2D(x * 0.0085 + 3.3, z * 0.0085 - 1.9, seed + 503);
-    if (grove < 0.31 && attempts < 7500) continue;
+    // Multi-frequency organic forest cluster noise (NO uniform scatter!)
+    const groveBig = fbm2D(x * 0.0048 + 3.3, z * 0.0048 - 1.9, seed + 503);
+    const groveFine = fbm2D(x * 0.015 - 7.1, z * 0.015 + 4.2, seed + 709);
+    const clusterScore = groveBig * 0.68 + groveFine * 0.32;
+    if (clusterScore < 0.36 && attempts < 28000) continue;
 
     const biome = getBiomeAt(x, z, seed).id;
-    if (biome === 'coast' && h < 3.6 && rng() < 0.72) continue;
+    if (biome === 'coast' && h < 3.4 && rng() < 0.65) continue;
 
+    // 6-species biome-authentic palette
     let type = 'oak';
-    let minSpace = 13.5;
-    if (biome === 'autumn') {
-      type = rng() < 0.56 ? 'autumnGold' : 'autumnRed';
-      minSpace = 13.0;
+    let minSpace = 10.5;
+    const nearTrail = pathDist < PATH_HALF_WIDTH + 18.0;
+    const nearLake = h < 8.5 && Math.hypot(x, z + 80) < 620;
+
+    if (h > 42.0) {
+      // Strictly lock Snow Pines above 42m!
+      type = 'pineSnow';
+      minSpace = 9.8;
+    } else if (biome === 'autumn') {
+      const r = rng();
+      type = r < 0.48 ? 'autumnGold' : r < 0.88 ? 'autumnRed' : 'oak';
+      minSpace = 9.5;
     } else if (biome === 'highland') {
-      type = h > 40.0 ? 'pineSnow' : 'pine';
-      minSpace = 11.5;
+      type = rng() < 0.78 ? 'pine' : 'oak';
+      minSpace = 9.6;
     } else if (biome === 'wetland') {
-      type = rng() < 0.35 ? 'pine' : 'oak';
-      minSpace = 13.0;
+      const r = rng();
+      type = r < 0.34 ? 'midBanyan' : r < 0.62 ? 'oak' : r < 0.86 ? 'pine' : 'blossom';
+      minSpace = 11.2;
     } else if (biome === 'coast') {
-      type = rng() < 0.45 ? 'pine' : 'oak';
-      minSpace = 19.0;
-    } else {
-      type = rng() < 0.34 ? 'pine' : 'oak';
+      type = rng() < 0.42 ? 'pine' : rng() < 0.25 ? 'blossom' : 'oak';
       minSpace = 14.5;
+    } else {
+      const r = rng();
+      if ((nearTrail || nearLake) && r < 0.24) {
+        type = 'blossom';
+        minSpace = 11.0;
+      } else if (r < 0.14) {
+        type = 'midBanyan';
+        minSpace = 13.5;
+      } else if (r < 0.42) {
+        type = 'pine';
+        minSpace = 9.8;
+      } else {
+        type = 'oak';
+        minSpace = 10.2;
+      }
     }
 
     if (tooClose(x, z, minSpace)) continue;
 
+    // 1.4x–2.1x scaled epic open-world trees (~11–26m tall!)
     const scale =
       type === 'pine' || type === 'pineSnow'
-        ? 1.15 + rng() * 0.75
-        : 1.08 + rng() * 0.65;
+        ? 1.42 + rng() * 0.68
+        : type === 'midBanyan'
+          ? 1.55 + rng() * 0.55
+          : 1.4 + rng() * 0.65;
 
     const tree = {
       type,
@@ -206,7 +294,7 @@ export function generateContinentData(seed = 4207) {
       z,
       scale,
       rotation: rng() * Math.PI * 2,
-      canopyRadius: (type === 'pine' || type === 'pineSnow' ? 2.8 : 3.8) * scale,
+      canopyRadius: (type === 'pine' || type === 'pineSnow' ? 2.8 : type === 'midBanyan' ? 4.8 : 3.9) * scale,
       trunkRadius: (type === 'pine' || type === 'pineSnow' ? 0.38 : 0.48) * scale,
       seed: Math.floor(rng() * 100000),
     };
@@ -216,32 +304,30 @@ export function generateContinentData(seed = 4207) {
     getChunk(x, z)?.trees.push(tree);
   }
 
-  // 3. Populate ~360 boulders across coastlines, highlands, wetlands & trails
+  // 3. Populate ~420 mossy boulders across coastlines, highlands, wetlands & trails
   const rocks = [];
   let rAttempts = 0;
-  while (rocks.length < 360 && rAttempts < 5200) {
+  while (rocks.length < 420 && rAttempts < 8400) {
     rAttempts++;
-    const x = (rng() - 0.5) * (WORLD_SIZE - 220);
-    const z = (rng() - 0.5) * (WORLD_SIZE - 220);
+    const x = (rng() - 0.5) * (WORLD_SIZE - 300);
+    const z = (rng() - 0.5) * (WORLD_SIZE - 300);
     const h = getTerrainHeight(x, z, seed);
-    if (h < -2.0 || h > SNOW_HEIGHT + 12) continue;
+    if (h < -1.5 || h > SNOW_HEIGHT + 16) continue;
     if (isInsideCityOrVillage(x, z, 6.0)) continue;
     if (isOnCobbleRoad(x, z, 4.0)) continue;
     if (isNearCityBridge(x, z, 8.0)) continue;
     if (isNearBridge(x, z, 6.0, seed)) continue;
     if (getPathDistance(x, z, seed) < PATH_HALF_WIDTH + 1.5) continue;
-    if (tooClose(x, z, 4.0)) continue;
+    if (Math.hypot(x - landmarkX, z - landmarkZ) < 32.0) continue;
+    if (tooClose(x, z, 3.6)) continue;
 
     const biome = getBiomeAt(x, z, seed).id;
     const isCoastal = biome === 'coast' || h < 2.2;
     const isHighland = biome === 'highland';
-    const radius = isHighland ? 1.5 + rng() * 3.0 : isCoastal ? 1.2 + rng() * 2.2 : 0.8 + rng() * 1.4;
+    const radius = isHighland ? 1.5 + rng() * 3.2 : isCoastal ? 1.2 + rng() * 2.4 : 0.85 + rng() * 1.65;
 
     const rock = {
-      x,
-      y: h,
-      z,
-      radius,
+      x, y: h, z, radius,
       scaleX: radius * (0.9 + rng() * 0.55),
       scaleY: radius * (isHighland ? 0.85 + rng() * 0.55 : 0.48 + rng() * 0.35),
       scaleZ: radius * (0.9 + rng() * 0.55),
@@ -254,12 +340,53 @@ export function generateContinentData(seed = 4207) {
     getChunk(x, z)?.rocks.push(rock);
   }
 
+  // 4. Populate deterministic Understory bushes (~760) & fallen mossy logs (~95)
+  const bushes = [];
+  let bAttempts = 0;
+  while (bushes.length < 760 && bAttempts < 14000) {
+    bAttempts++;
+    const x = (rng() - 0.5) * (WORLD_SIZE - 320);
+    const z = (rng() - 0.5) * (WORLD_SIZE - 320);
+    const h = getTerrainHeight(x, z, seed);
+    if (h < SEA_LEVEL + 1.2 || h > 42.0) continue;
+    if (isInsideCityOrVillage(x, z, 8.0)) continue;
+    if (isOnCobbleRoad(x, z, 4.5)) continue;
+    if (isNearCityBridge(x, z, 10.0)) continue;
+    if (getLakeDepthMask(x, z) > 0.04) continue;
+    if (getPathDistance(x, z, seed) < PATH_HALF_WIDTH + 2.2) continue;
+    getTerrainNormal(x, z, tmpNorm, seed);
+    if (tmpNorm.y < 0.82) continue;
+    if (Math.hypot(x - landmarkX, z - landmarkZ) < 26.0) continue;
+    // Cluster bushes softly near forest edges
+    const gNoise = fbm2D(x * 0.011 + 8.3, z * 0.011 - 3.7, seed + 911);
+    if (gNoise < 0.35 && bAttempts < 9500) continue;
+    const sc = 0.85 + rng() * 1.15;
+    bushes.push({ x, y: h, z, scaleX: sc * (0.9 + rng() * 0.35), scaleY: sc * (0.72 + rng() * 0.35), scaleZ: sc * (0.9 + rng() * 0.35), rotY: rng() * 6.28, shade: 0.78 + rng() * 0.32, isBlossom: rng() < 0.14 });
+  }
+
+  const fallenLogs = [];
+  let lAttempts = 0;
+  while (fallenLogs.length < 95 && lAttempts < 2400) {
+    lAttempts++;
+    const x = (rng() - 0.5) * (WORLD_SIZE - 420);
+    const z = (rng() - 0.5) * (WORLD_SIZE - 420);
+    const h = getTerrainHeight(x, z, seed);
+    if (h < SEA_LEVEL + 2.0 || h > 40.0) continue;
+    if (isInsideCityOrVillage(x, z, 16.0) || isOnCobbleRoad(x, z, 6.0) || getLakeDepthMask(x, z) > 0.04) continue;
+    getTerrainNormal(x, z, tmpNorm, seed);
+    if (tmpNorm.y < 0.88) continue;
+    fallenLogs.push({ x, y: h + 0.25, z, len: 3.4 + rng() * 3.8, r: 0.38 + rng() * 0.26, rotY: rng() * Math.PI });
+  }
+
+  void steepRejected;
   return {
     seed,
     chunks,
     landmark,
     trees: allTrees,
     rocks,
+    bushes,
+    fallenLogs,
     bridges: getBridges(seed),
   };
 }
@@ -346,12 +473,9 @@ export function createChunkManager(textures, seed = 4207) {
   terrainGroup.name = 'terrain_chunks';
   rootGroup.add(terrainGroup);
 
-  // 1. Build 15x15 terrain chunks with ONE shared Lambert material + 4.5m downward skirts!
-  const terrainMat = new THREE.MeshLambertMaterial({
-    map: textures.groundDetail,
-    vertexColors: true,
-    color: 0xffffff,
-  });
+  // 1. Build 16x16 terrain chunks with per-pixel Fragment Shader material (zero vertex-color striping!)
+  const terrainDataTex = createTerrainDataTexture(seed);
+  const terrainMat = createTerrainMaterial(terrainDataTex);
   const terrainEntries = [];
   const terrainGeos = [];
   for (const ch of data.chunks) {
@@ -413,6 +537,8 @@ export function createChunkManager(textures, seed = 4207) {
   const foliageMaterials = new Map();
   const variantTexMap = {
     oak: { tex: textures.broadleaf, isPine: false },
+    midBanyan: { tex: textures.landmarkLeaf || textures.broadleaf, isPine: false },
+    blossom: { tex: textures.broadleaf, isPine: false },
     landmark: { tex: textures.landmarkLeaf, isPine: false },
     autumnGold: { tex: textures.autumnLeafGold, isPine: false },
     autumnRed: { tex: textures.autumnLeafRed, isPine: false },
@@ -429,7 +555,7 @@ export function createChunkManager(textures, seed = 4207) {
   // Helper to assemble trunks + foliage InstancedMeshes for a list of trees into a target Group
   function buildTreeBatchGroup(trees, targetGroup, namePrefix) {
     const woodParts = [];
-    const buckets = { oak: [], landmark: [], autumnGold: [], autumnRed: [], pine: [], pineSnow: [] };
+    const buckets = { oak: [], midBanyan: [], blossom: [], landmark: [], autumnGold: [], autumnRed: [], pine: [], pineSnow: [] };
 
     for (const tree of trees) {
       if (tree.type === 'pine' || tree.type === 'pineSnow') {
@@ -524,11 +650,8 @@ export function createChunkManager(textures, seed = 4207) {
     }
   }
 
-  // Always-visible Windrise Great Tree landmark
-  const landmarkGroup = new THREE.Group();
-  landmarkGroup.name = 'windrise_great_tree';
-  buildTreeBatchGroup([data.landmark], landmarkGroup, 'windrise');
-  rootGroup.add(landmarkGroup);
+  // Hero Giant Banyan at WINDRISE_TREE (365, 580) is owned exclusively by `src/giantBanyan.js`
+  // so we skip rendering the legacy small landmark tree mesh here (keeping metadata in data.landmark).
 
   // Macro-cell full canopy groups (< TREE_FULL_RADIUS = 420m)
   const macroMap = new Map();
@@ -571,8 +694,10 @@ export function createChunkManager(textures, seed = 4207) {
     const hex =
       t.type === 'autumnGold' ? '#d48d2a'
       : t.type === 'autumnRed' ? '#bf4b24'
-      : t.type === 'pineSnow' ? '#7ea3a6'
+      : t.type === 'pineSnow' ? '#89aeb3'
       : t.type === 'pine' ? '#2c6b47'
+      : t.type === 'midBanyan' ? '#2f7a4b'
+      : t.type === 'blossom' ? '#df9bb0'
       : '#4d9645';
     proxyRecords.push({
       x: t.x, y: t.y, z: t.z,
@@ -624,6 +749,45 @@ export function createChunkManager(textures, seed = 4207) {
   rockMesh.instanceMatrix.needsUpdate = true;
   if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
   rootGroup.add(rockMesh);
+
+  // 4b. Understory bushes & fallen logs (InstancedMesh, hidden when far!)
+  const understoryGroup = new THREE.Group();
+  understoryGroup.name = 'continent_understory';
+  const bushGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  const bushMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const bushIM = new THREE.InstancedMesh(bushGeo, bushMat, Math.max(1, data.bushes.length));
+  const bCol = new THREE.Color();
+  for (let i = 0; i < data.bushes.length; i++) {
+    const b = data.bushes[i];
+    dummy.position.set(b.x, b.y + b.scaleY * 0.42, b.z);
+    dummy.rotation.set(0, b.rotY, 0);
+    dummy.scale.set(b.scaleX, b.scaleY, b.scaleZ);
+    dummy.updateMatrix();
+    bushIM.setMatrixAt(i, dummy.matrix);
+    bCol.set(b.isBlossom ? '#dc95aa' : '#4a8f43').multiplyScalar(b.shade);
+    bushIM.setColorAt(i, bCol);
+  }
+  bushIM.count = data.bushes.length;
+  bushIM.instanceMatrix.needsUpdate = true;
+  if (bushIM.instanceColor) bushIM.instanceColor.needsUpdate = true;
+  understoryGroup.add(bushIM);
+
+  const logGeo = new THREE.CylinderGeometry(0.42, 0.48, 1.0, 6);
+  logGeo.rotateZ(Math.PI * 0.5);
+  const logMat = new THREE.MeshLambertMaterial({ map: textures.bark, color: 0x7c6045 });
+  const logIM = new THREE.InstancedMesh(logGeo, logMat, Math.max(1, data.fallenLogs.length));
+  for (let i = 0; i < data.fallenLogs.length; i++) {
+    const l = data.fallenLogs[i];
+    dummy.position.set(l.x, l.y, l.z);
+    dummy.rotation.set(0, l.rotY, 0);
+    dummy.scale.set(l.len, l.r * 2.0, l.r * 2.0);
+    dummy.updateMatrix();
+    logIM.setMatrixAt(i, dummy.matrix);
+  }
+  logIM.count = data.fallenLogs.length;
+  logIM.instanceMatrix.needsUpdate = true;
+  understoryGroup.add(logIM);
+  rootGroup.add(understoryGroup);
 
   // 5. Blob shadows (1 draw call)
   const shadowGeo = new THREE.PlaneGeometry(2, 2);
@@ -764,6 +928,9 @@ export function createChunkManager(textures, seed = 4207) {
     proxyIM.count = pCount;
     proxyIM.instanceMatrix.needsUpdate = true;
     if (proxyIM.instanceColor) proxyIM.instanceColor.needsUpdate = true;
+    // Keep understory bushes visible near camera only (avoid distant clutter)
+    understoryGroup.visible = camPos.y < 360;
+    void PROP_LOD_RADIUS;
   }
 
   function syncAtmosphere(preset, windStrength) {
@@ -795,6 +962,8 @@ export function createChunkManager(textures, seed = 4207) {
       else if (variant === 'pineSnow') { mat.uniforms.uShadeTint.value.copy(preset.pineSnowShade); mat.uniforms.uMidTint.value.copy(preset.pineSnowMid); mat.uniforms.uSunTint.value.copy(preset.pineSnowSun); }
       else if (variant === 'autumnGold') { mat.uniforms.uShadeTint.value.copy(preset.autumnGoldShade); mat.uniforms.uMidTint.value.copy(preset.autumnGoldMid); mat.uniforms.uSunTint.value.copy(preset.autumnGoldSun); }
       else if (variant === 'autumnRed') { mat.uniforms.uShadeTint.value.copy(preset.autumnRedShade); mat.uniforms.uMidTint.value.copy(preset.autumnRedMid); mat.uniforms.uSunTint.value.copy(preset.autumnRedSun); }
+      else if (variant === 'midBanyan') { mat.uniforms.uShadeTint.value.set('#174036'); mat.uniforms.uMidTint.value.set('#2e7d47'); mat.uniforms.uSunTint.value.set('#7bc257'); }
+      else if (variant === 'blossom') { mat.uniforms.uShadeTint.value.set('#8f4a62'); mat.uniforms.uMidTint.value.set('#df8fa6'); mat.uniforms.uSunTint.value.set('#ffebf0'); }
       else if (variant === 'landmark') { mat.uniforms.uShadeTint.value.copy(preset.landmarkShade); mat.uniforms.uMidTint.value.copy(preset.landmarkMid); mat.uniforms.uSunTint.value.copy(preset.landmarkSun); }
       else { mat.uniforms.uShadeTint.value.copy(preset.oakShade); mat.uniforms.uMidTint.value.copy(preset.oakMid); mat.uniforms.uSunTint.value.copy(preset.oakSun); }
     }
@@ -818,6 +987,7 @@ export function createChunkManager(textures, seed = 4207) {
   function dispose() {
     for (const g of terrainGeos) g.dispose();
     terrainMat.dispose();
+    terrainDataTex.dispose();
     barkMat.dispose();
     stoneMat.dispose();
     cobbleMat.dispose();
@@ -829,6 +999,10 @@ export function createChunkManager(textures, seed = 4207) {
     proxyMat.dispose();
     rockGeo.dispose();
     rockMat.dispose();
+    bushGeo.dispose();
+    bushMat.dispose();
+    logGeo.dispose();
+    logMat.dispose();
     shadowGeo.dispose();
     shadowMat.dispose();
     starGeoBase.dispose();

@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createPixelTextures } from './textures.js';
 import {
   WORLD_SIZE,
+  CAMERA_NEAR,
   CAMERA_FAR,
 } from './worldConfig.js';
 import {
@@ -17,13 +18,30 @@ import {
   VILLAGES,
   WINDRISE_TREE,
 } from './settlements.js';
+import {
+  CITY_WORLD_CENTER,
+  CITY_FOUNTAIN_WORLD,
+  CITY_CATHEDRAL_WORLD,
+  CITY_BRIDGE_CENTER_WORLD,
+  BUILDINGS_LOCAL,
+  TREES_LOCAL,
+  ROADS,
+  STAIRS,
+  tier1Y,
+  obbOverlap2D,
+  distToPolylineLocal,
+  cityLocalToWorld,
+} from './cityLayout.js';
 import { WORLD_POIS, getPOIById } from './worldData.js';
 import { createChunkManager } from './chunkManager.js';
-import { createArchitectureSystem } from './architecture.js';
+import { createArchitectureSystem, sanitizeSceneMaterials } from './architecture.js';
+import { createGiantBanyan } from './giantBanyan.js';
+import { createExteriorArchitecture } from './exteriorArchitecture.js';
 import { createPOISystem } from './pois.js';
 import { createWaterSystem } from './water.js';
 import { createAtmosphere, LIGHTING_PRESETS } from './atmosphere.js';
 import { createNavigator } from './navigation.js';
+import { getTerrainNormal } from './terrain.js';
 import {
   bakeMinimapCanvas,
   drawMinimapFrame,
@@ -51,14 +69,14 @@ function detectSoftwareGl() {
 }
 
 /**
- * Mount and manage the entire 1920x1920m RPG-scale 3D Pixel Art Ghibli Continent inside `container`.
+ * Mount and manage the entire 2800x2800m RPG-scale 3D Pixel Art Ghibli Continent inside `container`.
  */
 export function createValleyWorld(container, options = {}) {
   const isSoftwareGl = detectSoftwareGl();
   let timeOfDay = options.initialTimeOfDay || 'noon';
   let windStrength = options.initialWindStrength ?? 1.0;
   let retroPixel = Boolean(options.initialRetroPixel);
-  let minimapZoom = options.initialMinimapZoom === 500 ? 500 : WORLD_SIZE;
+  let minimapZoom = options.initialMinimapZoom === 900 ? 900 : WORLD_SIZE;
   let seed = options.initialSeed || 4207;
 
   const renderer = new THREE.WebGLRenderer({
@@ -78,14 +96,14 @@ export function createValleyWorld(container, options = {}) {
 
   const width = Math.max(1, container.clientWidth);
   const height = Math.max(1, container.clientHeight);
-  const camera = new THREE.PerspectiveCamera(48, width / height, 0.5, CAMERA_FAR);
+  const camera = new THREE.PerspectiveCamera(48, width / height, CAMERA_NEAR, CAMERA_FAR);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = !isSoftwareGl;
   controls.dampingFactor = 0.068;
   controls.enablePan = false; // Panning handled smoothly via WASD/Arrow/Fly navigator
   controls.minDistance = 8;
-  controls.maxDistance = 380;
+  controls.maxDistance = 1150;
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.minPolarAngle = 0.14;
 
@@ -99,11 +117,14 @@ export function createValleyWorld(container, options = {}) {
     }
   );
 
-  const textures = createPixelTextures();
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1);
+  const textures = createPixelTextures(maxAniso);
   const atmosphere = createAtmosphere(scene, textures, timeOfDay);
 
   let chunkManager = null;
   let architectureSystem = null;
+  let giantBanyanSystem = null;
+  let exteriorSystem = null;
   let poiSystem = null;
   let waterSystem = null;
   let cachedMinimap = null;
@@ -164,40 +185,96 @@ export function createValleyWorld(container, options = {}) {
       };
     }
 
-    // 2. Settlements & Iconic Mondstadt Citadel spots
+    // 2. Settlements & Iconic Rotated 2.4x Mondstadt Citadel spots (driven by cityLayout.js)
     if (id === 'city_overview') {
+      const targetW = cityLocalToWorld(0, -68);
+      const camW = cityLocalToWorld(155, 585);
       return {
-        x: -2,
-        z: -42,
-        opts: { offsetX: 174, offsetZ: 266, lookHeight: 10.0, camHeightBoost: 112.0 },
+        x: targetW.x,
+        z: targetW.z,
+        opts: {
+          offsetX: camW.x - targetW.x,
+          offsetZ: camW.z - targetW.z,
+          lookHeight: 34.0,
+          camHeightBoost: 225.0,
+        },
+      };
+    }
+    if (id === 'city_topdown') {
+      return {
+        x: CITY_WORLD_CENTER.x + 16,
+        z: CITY_WORLD_CENTER.z,
+        opts: { offsetX: 0, offsetZ: 210, lookHeight: 18.0, camHeightBoost: 790.0 },
+      };
+    }
+    if (id === 'city_street') {
+      // Eye-level (tier1Y + 1.8m) just outside SE Gate looking STRAIGHT through open vaulted tunnel to Fountain Square & 1.8m scale figure!
+      const lookW = cityLocalToWorld(0, 0);
+      const camW = cityLocalToWorld(0, 212);
+      return {
+        x: lookW.x,
+        z: lookW.z,
+        opts: {
+          offsetX: camW.x - lookW.x,
+          offsetZ: camW.z - lookW.z,
+          lookHeight: 2.8,
+          camHeightBoost: tier1Y + 1.8 - Math.max(0, getTerrainHeight(lookW.x, lookW.z, seed)),
+        },
       };
     }
     if (id === 'city_bridge') {
+      const camW = cityLocalToWorld(92, 515);
       return {
-        x: CITY_BRIDGE.x,
-        z: 112,
-        opts: { offsetX: 46, offsetZ: 138, lookHeight: 16.0, camHeightBoost: 34.0 },
+        x: CITY_BRIDGE_CENTER_WORLD.x,
+        z: CITY_BRIDGE_CENTER_WORLD.z,
+        opts: {
+          offsetX: camW.x - CITY_BRIDGE_CENTER_WORLD.x,
+          offsetZ: camW.z - CITY_BRIDGE_CENTER_WORLD.z,
+          lookHeight: 16.0,
+          camHeightBoost: 58.0,
+        },
       };
     }
     if (id === 'city_plaza') {
+      const camW = cityLocalToWorld(32, 118);
       return {
-        x: 0,
-        z: 36,
-        opts: { offsetX: 24, offsetZ: 46, lookHeight: 6.0, camHeightBoost: 18.0 },
+        x: CITY_FOUNTAIN_WORLD.x,
+        z: CITY_FOUNTAIN_WORLD.z,
+        opts: {
+          offsetX: camW.x - CITY_FOUNTAIN_WORLD.x,
+          offsetZ: camW.z - CITY_FOUNTAIN_WORLD.z,
+          lookHeight: 8.0,
+          camHeightBoost: 28.0,
+        },
       };
     }
     if (id === 'cathedral') {
+      const camW = cityLocalToWorld(68, -148);
       return {
-        x: 0,
-        z: -168,
-        opts: { offsetX: 22, offsetZ: 74, lookHeight: 22.0, camHeightBoost: 28.0 },
+        x: CITY_CATHEDRAL_WORLD.x,
+        z: CITY_CATHEDRAL_WORLD.z,
+        opts: {
+          offsetX: camW.x - CITY_CATHEDRAL_WORLD.x,
+          offsetZ: camW.z - CITY_CATHEDRAL_WORLD.z,
+          lookHeight: 36.0,
+          camHeightBoost: 62.0,
+        },
       };
     }
     if (id === 'windrise' || id === 'tree') {
+      // Wide low-angle meadow shot framing full 132m Giant Banyan canopy + Mondstadt across lake!
       return {
         x: WINDRISE_TREE.x,
         z: WINDRISE_TREE.z,
-        opts: { offsetX: 26, offsetZ: 42, lookHeight: 7.0, camHeightBoost: 14.0 },
+        opts: { offsetX: 118, offsetZ: 162, lookHeight: 34.0, camHeightBoost: 24.0 },
+      };
+    }
+    if (id === 'banyan_under') {
+      // Human eye-level (1.8m) standing beneath arching aerial roots facing Wind God shrine & trunk
+      return {
+        x: WINDRISE_TREE.x - 10,
+        z: WINDRISE_TREE.z - 8,
+        opts: { offsetX: 28, offsetZ: 34, lookHeight: 14.0, camHeightBoost: 1.8 },
       };
     }
     if (id === 'springvale') {
@@ -234,33 +311,33 @@ export function createValleyWorld(container, options = {}) {
       };
     }
 
-    // 3. Biome viewpoints scaled for 1920x1920m continent
+    // 3. Biome viewpoints scaled for 2800x2800m continent
     if (id === 'snow') {
       return {
-        x: -22,
-        z: -600,
-        opts: { offsetX: 65, offsetZ: 120, lookHeight: -8.0, camHeightBoost: 28.0 },
+        x: -36,
+        z: -930,
+        opts: { offsetX: 85, offsetZ: 155, lookHeight: -8.0, camHeightBoost: 36.0 },
       };
     }
     if (id === 'autumn') {
       return {
-        x: 520,
-        z: -60,
-        opts: { offsetX: -48, offsetZ: 74, lookHeight: 5.0, camHeightBoost: 24.0 },
+        x: 820,
+        z: -80,
+        opts: { offsetX: -58, offsetZ: 92, lookHeight: 5.0, camHeightBoost: 28.0 },
       };
     }
     if (id === 'coast') {
       return {
-        x: 92,
-        z: 668,
-        opts: { offsetX: -42, offsetZ: -32, lookHeight: 6.0, camHeightBoost: 22.0 },
+        x: 150,
+        z: 995,
+        opts: { offsetX: -52, offsetZ: -44, lookHeight: 6.0, camHeightBoost: 26.0 },
       };
     }
     if (id === 'wetland') {
       return {
-        x: -510,
-        z: 40,
-        opts: { offsetX: 38, offsetZ: 66, lookHeight: 4.5, camHeightBoost: 22.0 },
+        x: -820,
+        z: 60,
+        opts: { offsetX: 48, offsetZ: 82, lookHeight: 4.5, camHeightBoost: 26.0 },
       };
     }
     const found = LANDMARK_PRESETS.find((p) => p.id === id) || LANDMARK_PRESETS[0];
@@ -268,6 +345,16 @@ export function createValleyWorld(container, options = {}) {
   }
 
   function disposeContinent() {
+    if (giantBanyanSystem) {
+      scene.remove(giantBanyanSystem.group);
+      giantBanyanSystem.dispose();
+      giantBanyanSystem = null;
+    }
+    if (exteriorSystem) {
+      scene.remove(exteriorSystem.group);
+      exteriorSystem.dispose();
+      exteriorSystem = null;
+    }
     if (poiSystem) {
       scene.remove(poiSystem.group);
       poiSystem.dispose();
@@ -301,6 +388,12 @@ export function createValleyWorld(container, options = {}) {
     architectureSystem = createArchitectureSystem(textures, seed);
     scene.add(architectureSystem.group);
 
+    giantBanyanSystem = createGiantBanyan(textures, seed);
+    scene.add(giantBanyanSystem.group);
+
+    exteriorSystem = createExteriorArchitecture(textures, seed);
+    scene.add(exteriorSystem.group);
+
     poiSystem = createPOISystem(textures, seed);
     scene.add(poiSystem.group);
 
@@ -312,23 +405,109 @@ export function createValleyWorld(container, options = {}) {
     const preset = atmosphere.applyPreset(timeOfDay);
     chunkManager.syncAtmosphere(preset, windStrength);
     architectureSystem.syncAtmosphere(preset, windStrength);
+    giantBanyanSystem.syncAtmosphere(preset, windStrength);
+    exteriorSystem.syncAtmosphere(preset, windStrength);
     poiSystem.syncAtmosphere(preset);
     waterSystem.syncAtmosphere(preset, windStrength);
 
-    // Cinematic opening shot: high front-right (+X, +Z) asymmetric Mondstadt vista matching reference
-    // across offset Main Gatehouse, wooden scaffolding, red-roof alleys, 3 windmills, Knights HQ,
-    // circular statue plaza, Gothic Cathedral spires, golden beach, East pier, and grey cliffs!
-    const targetGround = Math.max(4.5, getTerrainHeight(-2, -42, seed));
-    camera.position.set(172, Math.max(118, targetGround + 112), 224);
-    controls.target.set(-2, targetGround + 10, -42);
+    // Cinematic opening shot from SE showing bridge -> gate -> Tudor blocks ->
+    // 3 windmills + U-HQ -> Statue Plaza -> FULL unclipped twin Cathedral spires!
+    const initTarget = cityLocalToWorld(0, -68);
+    const initCam = cityLocalToWorld(155, 585);
+    const targetGround = Math.max(4.8, getTerrainHeight(initTarget.x, initTarget.z, seed));
+    camera.position.set(initCam.x, Math.max(230, targetGround + 225), initCam.z);
+    controls.target.set(initTarget.x, targetGround + 34, initTarget.z);
     controls.update();
     chunkManager.refreshGrassLOD(camera.position, true);
     architectureSystem.update(0, windStrength, camera.position);
+    giantBanyanSystem.update(0, windStrength, camera.position);
+    exteriorSystem.update(0, windStrength, camera.position);
     poiSystem.update(0, camera.position);
+
+    // Defensive material audit + render one frame so validation logs real drawCalls
+    const sanitizeReport = sanitizeSceneMaterials(scene, textures.city_wall_stone);
+    renderer.render(scene, camera);
+    runCityValidation(sanitizeReport);
 
     currentBiomeId = getBiomeAt(controls.target.x, controls.target.z, seed).id;
     renderMaps();
     exposeDebugState();
+  }
+
+  function runCityValidation(sanitizeReport = { invalidVertexColorMeshes: 0, missingTextureMaterials: 0 }) {
+    // 1. Real 2D OBB overlap count across all placed city buildings
+    let overlappingBuildingPairs = 0;
+    for (let i = 0; i < BUILDINGS_LOCAL.length; i++) {
+      for (let j = i + 1; j < BUILDINGS_LOCAL.length; j++) {
+        if (obbOverlap2D(BUILDINGS_LOCAL[i], BUILDINGS_LOCAL[j], 0)) {
+          overlappingBuildingPairs++;
+        }
+      }
+    }
+    // 2. Trees outside a park/lawn AND without a stone planter
+    let treesOutsideParkOrPlanter = 0;
+    for (const t of TREES_LOCAL) {
+      if (!t.inPark && !t.needsPlanter) treesOutsideParkOrPlanter++;
+    }
+    // 3. Streetlamps not snapped near a road curb or stairhead
+    const vData = architectureSystem && architectureSystem.getValidationData
+      ? architectureSystem.getValidationData()
+      : { totalHouses: 0, cityTrees: 0, planters: 0, lampPositions: [], parks: 0, stairs: 0 };
+    let streetlightsOffCurb = 0;
+    for (const l of vData.lampPositions) {
+      let ok = false;
+      for (const r of ROADS) {
+        const d = distToPolylineLocal(l.x, l.z, r.pts);
+        if (Math.abs(d - (r.width * 0.5 + 0.55)) < 1.2) { ok = true; break; }
+      }
+      if (!ok) {
+        for (const st of STAIRS) {
+          if (Math.hypot(l.x - st.lx, l.z - st.zBottom) < st.width + 4.0 || Math.hypot(l.x - st.lx, l.z - st.zTop) < st.width + 4.0) {
+            ok = true; break;
+          }
+        }
+      }
+      if (!ok) streetlightsOffCurb++;
+    }
+
+    // 4. Real steep-slope tree check across entire continent dataset
+    let treesOnSteepSlope = 0;
+    const allWildTrees = chunkManager?.data?.trees || [];
+    const tmpN = new THREE.Vector3();
+    for (let i = 0; i < allWildTrees.length; i++) {
+      const t = allWildTrees[i];
+      if (t.type === 'landmark') continue;
+      getTerrainNormal(t.x, t.z, tmpN, seed);
+      if (tmpN.y < 0.84) treesOnSteepSlope++;
+    }
+
+    const report = {
+      totalTrees: allWildTrees.length,
+      banyanAerialRoots: giantBanyanSystem?.aerialRootCount || 0,
+      exteriorStructures: exteriorSystem?.structureCount || 0,
+      treesOnSteepSlope,
+      floatingStructures: exteriorSystem?.floatingStructures || 0,
+      overlappingCityBuildings: overlappingBuildingPairs,
+      flatTopTowers: vData.flatTopTowers ?? 0,
+      totalHouses: vData.totalHouses,
+      parks: vData.parks,
+      stairs: vData.stairs,
+      cityTrees: vData.cityTrees,
+      planters: vData.planters,
+      treesOutsideParkOrPlanter,
+      streetlightsOffCurb,
+      missingTextureMaterials: sanitizeReport.missingTextureMaterials,
+      invalidVertexColorMeshes: sanitizeReport.invalidVertexColorMeshes,
+      drawCalls: renderer.info.render.calls,
+    };
+    if (typeof window !== 'undefined') {
+      window.__cityValidation = report;
+      window.__worldValidation = report;
+    }
+    if (typeof console !== 'undefined' && console.table) {
+      console.table([report]);
+    }
+    return report;
   }
 
   function renderMaps() {
@@ -368,7 +547,7 @@ export function createValleyWorld(container, options = {}) {
       bridges: (counts.bridges || 0) + 1,
       windmills: archCounts.windmills || 0,
       poiCount: WORLD_POIS.length,
-      cityBridgeZ: CITY_BRIDGE.zEnd - CITY_BRIDGE.zStart,
+      cityBridgeZ: CITY_BRIDGE.length,
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       isSoftwareGl,
@@ -383,6 +562,8 @@ export function createValleyWorld(container, options = {}) {
       }
       if (chunkManager) chunkManager.refreshGrassLOD(camera.position, true);
       if (architectureSystem) architectureSystem.update(elapsedTime, windStrength, camera.position);
+      if (giantBanyanSystem) giantBanyanSystem.update(elapsedTime, windStrength, camera.position);
+      if (exteriorSystem) exteriorSystem.update(elapsedTime, windStrength, camera.position);
       if (poiSystem) poiSystem.update(elapsedTime, camera.position);
       currentBiomeId = getBiomeAt(controls.target.x, controls.target.z, seed).id;
       renderMaps();
@@ -469,6 +650,8 @@ export function createValleyWorld(container, options = {}) {
     if (waterSystem) waterSystem.update(elapsedTime, windStrength);
     if (chunkManager) chunkManager.update(elapsedTime, windStrength, camera.position);
     if (architectureSystem) architectureSystem.update(elapsedTime, windStrength, camera.position);
+    if (giantBanyanSystem) giantBanyanSystem.update(elapsedTime, windStrength, camera.position);
+    if (exteriorSystem) exteriorSystem.update(elapsedTime, windStrength, camera.position);
     if (poiSystem) poiSystem.update(elapsedTime, camera.position);
 
     renderer.render(scene, camera);
@@ -508,7 +691,7 @@ export function createValleyWorld(container, options = {}) {
       renderMaps();
     },
     setMinimapZoom(span) {
-      minimapZoom = span === 500 ? 500 : WORLD_SIZE;
+      minimapZoom = span === 900 ? 900 : WORLD_SIZE;
       renderMaps();
       exposeDebugState();
     },
@@ -550,6 +733,8 @@ export function createValleyWorld(container, options = {}) {
       const preset = atmosphere.applyPreset(timeOfDay);
       if (chunkManager) chunkManager.syncAtmosphere(preset, windStrength);
       if (architectureSystem) architectureSystem.syncAtmosphere(preset, windStrength);
+      if (giantBanyanSystem) giantBanyanSystem.syncAtmosphere(preset, windStrength);
+      if (exteriorSystem) exteriorSystem.syncAtmosphere(preset, windStrength);
       if (poiSystem) poiSystem.syncAtmosphere(preset);
       if (waterSystem) waterSystem.syncAtmosphere(preset, windStrength);
       exposeDebugState();

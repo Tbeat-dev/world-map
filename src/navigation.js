@@ -23,7 +23,7 @@ export function createNavigator(camera, controls, getSeed, onFlyChange = null) {
     const next = Boolean(enabled);
     if (flyMode === next) return;
     flyMode = next;
-    controls.maxDistance = flyMode ? 480 : 380;
+    controls.maxDistance = flyMode ? 620 : 520;
     if (onFlyChange) onFlyChange(flyMode);
   };
 

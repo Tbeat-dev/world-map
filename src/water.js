@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { SEA_LEVEL, getTerrainHeight, getRiverInfo } from './terrain.js';
-import { CITY_BRIDGE, CITY_EAST_PIER, CITY_CENTER, CITY_ISLAND_RADIUS } from './settlements.js';
+import { CITY_BRIDGE } from './settlements.js';
+import { BRIDGE_LOCAL, getShipIslandSDF, worldToCityLocal } from './cityLayout.js';
 
-const DEPTH_MAP_SPAN = 2160; // Covers [-1080, +1080]
-const DEPTH_MAP_RES = 384;
+const DEPTH_MAP_SPAN = 3200; // Covers [-1600, +1600]
+const DEPTH_MAP_RES = 512;
 
 /**
- * Bake a lightweight 256x256 terrain depth texture once per seed (< 8ms).
- * R channel = water depth mapped linearly from [-4m .. +12m] -> [0 .. 255]
- * G channel = river/pond/bridge-pier/island-wall foam mask
+ * Bake a lightweight 512x512 analytical coastal DataTexture once per seed.
+ * R = linear water depth mapped from [-4m .. +12m] -> [0 .. 255]
+ * G = analytical river/pier/shoreline foam hint [0 .. 1]
+ * B = analytical distance from island/land coastline mapped [0 .. 24m] -> [0 .. 255]
  */
 function buildDepthDataTexture(seed) {
   const data = new Uint8Array(DEPTH_MAP_RES * DEPTH_MAP_RES * 4);
@@ -24,32 +26,44 @@ function buildDepthDataTexture(seed) {
       const rInfo = getRiverInfo(wx, wz, seed);
 
       const dNorm = Math.max(0, Math.min(1, (depth + 4.0) / 16.0));
-      let foamHint = rInfo.frac < 1.35 ? 1.0 - Math.max(0, rInfo.frac - 0.8) / 0.55 : 0;
 
-      // Boost pixel foam hugging the ~320m island citadel wall skirt
-      const cityDist = Math.hypot(wx - CITY_CENTER.x, wz - CITY_CENTER.z);
-      if (Math.abs(cityDist - CITY_ISLAND_RADIUS) < 12.0 && depth > -0.2) {
-        foamHint = Math.max(foamHint, 0.92);
+      // Analytical SDF distance to rotated Mondstadt ship island shore + smooth land distance fallback
+      const { lx, lz } = worldToCityLocal(wx, wz);
+      const islandSdf = getShipIslandSDF(lx, lz); // <0 land, >0 water
+
+      let distFromCoast = Math.max(0, depth * 3.8);
+      if (islandSdf > -6.0 && islandSdf < 26.0) {
+        distFromCoast = Math.max(0, islandSdf);
+      } else if (depth <= 0.0) {
+        distFromCoast = 0.0;
       }
-      // Boost pixel foam circling South stone bridge piers in Cider Lake!
-      if (Math.abs(wx - CITY_BRIDGE.x) < CITY_BRIDGE.width * 0.85 && depth > 0.0) {
-        for (let p = 0; p < CITY_BRIDGE.piersZ.length; p++) {
-          const pd = Math.hypot((wx - CITY_BRIDGE.x) * 0.65, wz - CITY_BRIDGE.piersZ[p]);
-          if (pd < 8.0) foamHint = Math.max(foamHint, 1.0 - pd / 8.0);
+
+      // Riverbank foam & bridge-pier ripple hints computed analytically
+      let foamHint = rInfo.frac < 1.28 && depth > -0.15
+        ? Math.max(0, 1.0 - Math.max(0, rInfo.frac - 0.85) / 0.43) * 0.65
+        : 0.0;
+
+      // Analytical pier halo foam circling the 7 SE stone bridge piers in Cider Lake
+      if (Math.abs(lx - BRIDGE_LOCAL.lx) < BRIDGE_LOCAL.width * 1.15 && depth > 0.0) {
+        for (let p = 0; p < CITY_BRIDGE.piersWorld.length; p++) {
+          const pw = CITY_BRIDGE.piersWorld[p];
+          const pd = Math.hypot(wx - pw.x, wz - pw.z);
+          if (pd < 9.5) {
+            foamHint = Math.max(foamHint, (1.0 - pd / 9.5) * 0.92);
+          }
         }
       }
-      // Boost pixel foam around East wooden pier piles!
-      if (Math.abs(wz - CITY_EAST_PIER.z) < 6.5 && depth > 0.0) {
-        for (let p = 0; p < CITY_EAST_PIER.piersX.length; p++) {
-          const pd = Math.hypot(wx - CITY_EAST_PIER.piersX[p], (wz - CITY_EAST_PIER.z) * 0.7);
-          if (pd < 5.5) foamHint = Math.max(foamHint, 1.0 - pd / 5.5);
-        }
+
+      // Analytical island shore SDF foam hint (smooth, zero triangle-intersection jitter!)
+      if (islandSdf > -1.0 && islandSdf < 10.0) {
+        const sBand = Math.exp(-Math.pow((islandSdf - 1.2) / 2.2, 2.0));
+        foamHint = Math.max(foamHint, sBand * 0.9);
       }
 
       const idx = (iz * DEPTH_MAP_RES + ix) * 4;
       data[idx] = Math.round(dNorm * 255);
       data[idx + 1] = Math.round(Math.max(0, Math.min(1, foamHint)) * 255);
-      data[idx + 2] = 0;
+      data[idx + 2] = Math.round(Math.max(0, Math.min(1, distFromCoast / 24.0)) * 255);
       data[idx + 3] = 255;
     }
   }
@@ -65,18 +79,18 @@ function buildDepthDataTexture(seed) {
 }
 
 /**
- * Create the ultra-lightweight pixel-art Ocean + Rivers + Wetland Pond shader plane.
- * Features:
- * - Turquoise coastal shallows -> deep ocean sapphire based on real terrain depth
- * - Animated white pixel shoreline foam rings hugging beaches, islands, rivers & bridge piers
- * - Stepped pixel wave sparkles + sun specular glint
- * - Seamless horizon FogExp2 fade into sky
+ * Create the Ghibli pixel-art water plane (Ocean, Cider Lake, Rivers & Wetland Pond).
+ * Improvements in Master Patch:
+ * - Vertex waveHeight fades cleanly to ZERO near coastlines via smoothstep(0.0, 10.0, distFromCoast)
+ * - Analytical SDF turquoise shallow ring + slender organic white foam (zero mesh-intersection teeth!)
+ * - 3 non-harmonic multi-directional pixel ripple layers eliminating diagonal repetitive stripes!
+ * - Smooth transition: bright turquoise shallows -> clear cerulean mid -> deep sapphire water
  */
 export function createWaterSystem(seed = 4207) {
   const depthTex = buildDepthDataTexture(seed);
 
-  // One vast plane spanning 3800x3800m (covers continent, offshore islands & ocean seamlessly to horizon fog)
-  const geo = new THREE.PlaneGeometry(3800, 3800, 1, 1);
+  // Subdivided flat water sheet inside continent so vertex wave damping near shores works cleanly
+  const geo = new THREE.PlaneGeometry(5600, 5600, 128, 128);
   geo.rotateX(-Math.PI / 2);
 
   const mat = new THREE.ShaderMaterial({
@@ -87,18 +101,37 @@ export function createWaterSystem(seed = 4207) {
       uWindStrength: { value: 1.0 },
       uSunDir: { value: new THREE.Vector3(0.48, 0.78, 0.38).normalize() },
       uSunColor: { value: new THREE.Color('#fff5db') },
-      uShallowColor: { value: new THREE.Color('#47dcd0') },
-      uMidColor: { value: new THREE.Color('#289cc9') },
-      uDeepColor: { value: new THREE.Color('#1964a2') },
-      uFoamColor: { value: new THREE.Color('#eefafc') },
+      uShallowColor: { value: new THREE.Color('#47e0d6') },
+      uMidColor: { value: new THREE.Color('#239bc8') },
+      uDeepColor: { value: new THREE.Color('#145694') },
+      uFoamColor: { value: new THREE.Color('#f0fbfd') },
       uFogColor: { value: new THREE.Color('#cde6f0') },
-      uFogDensity: { value: 0.00088 },
+      uFogDensity: { value: 0.00060 },
     },
     vertexShader: /* glsl */ `
+      uniform sampler2D uDepthMap;
+      uniform float uDepthSpan;
+      uniform float uTime;
+      uniform float uWindStrength;
+
       varying vec3 vWorldPos;
       varying float vFogDepth;
+
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec2 depthUv = (wp.xz + uDepthSpan * 0.5) / uDepthSpan;
+        float outside = step(0.5, max(step(depthUv.x, 0.0), max(step(1.0, depthUv.x), max(step(depthUv.y, 0.0), step(1.0, depthUv.y)))));
+        float distCoast = mix(texture2D(uDepthMap, clamp(depthUv, 0.0, 1.0)).b * 24.0, 24.0, outside);
+
+        // Dampen vertex wave amplitude STRICTLY to zero touching any coast/cliff so water never cuts grass!
+        float coastMask = smoothstep(0.0, 10.0, distCoast);
+        float waveHeight = (
+          sin(wp.x * 0.041 + uTime * 1.15) * 0.065 +
+          cos(wp.z * 0.037 - uTime * 0.92 + wp.x * 0.017) * 0.055 +
+          sin((wp.x * 0.023 - wp.z * 0.029) + uTime * 0.68) * 0.04
+        ) * coastMask * (0.45 + 0.55 * uWindStrength);
+
+        wp.y += waveHeight;
         vWorldPos = wp.xyz;
         vec4 mv = viewMatrix * wp;
         vFogDepth = -mv.z;
@@ -123,64 +156,88 @@ export function createWaterSystem(seed = 4207) {
       varying float vFogDepth;
 
       float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.57);
         return fract(p.x * p.y);
       }
 
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
       void main() {
-        // Snap sampling slightly to a crisp pixel-art world grid (~0.65m water pixels)
-        vec2 pGrid = floor(vWorldPos.xz * 1.45) / 1.45;
         vec2 depthUv = (vWorldPos.xz + uDepthSpan * 0.5) / uDepthSpan;
-        vec2 edgeSample = texture2D(uDepthMap, clamp(depthUv, 0.0, 1.0)).rg;
+        vec3 mapData = texture2D(uDepthMap, clamp(depthUv, 0.0, 1.0)).rgb;
 
-        // Decode linear depth in meters (-4..+12m), outside map defaults to deep sea
         float outsideMap = step(0.5, max(step(depthUv.x, 0.0), max(step(1.0, depthUv.x), max(step(depthUv.y, 0.0), step(1.0, depthUv.y)))));
-        float depth = mix(edgeSample.r * 16.0 - 4.0, 12.0, outsideMap);
+        float depth = mix(mapData.r * 16.0 - 4.0, 12.0, outsideMap);
+        float foamHint = mix(mapData.g, 0.0, outsideMap);
+        float distCoast = mix(mapData.b * 24.0, 24.0, outsideMap);
 
-        // Discard pixels safely above dry terrain? Actually GPU depth test clips under land cleanly;
-        // subtle shore edge soften keeps sand transitions super smooth
-        if (depth < -0.18) discard;
+        // Clean margin clip so land edges never fight the water sheet
+        if (depth < -0.10) discard;
 
-        // Crisp 2-tone Ghibli water gradient: bright turquoise shallows -> vibrant azure -> deep lake blue
-        float tShallow = smoothstep(0.35, 3.6, depth);
-        float tDeep = smoothstep(2.9, 8.8, depth);
-        vec3 waterCol = mix(uShallowColor, uMidColor, tShallow);
-        waterCol = mix(waterCol, uDeepColor, tDeep);
+        // Soft analytical turquoise shallows -> cerulean mid -> sapphire deep water
+        float shallowBand = smoothstep(0.4, 3.8, depth + (1.0 - smoothstep(0.0, 14.0, distCoast)) * -1.4);
+        float deepBand = smoothstep(3.0, 9.2, depth);
+        vec3 waterCol = mix(uShallowColor, uMidColor, shallowBand);
+        waterCol = mix(waterCol, uDeepColor, deepBand);
 
-        // Gentle Ghibli horizontal pixel wave streaks drifting in the wind
-        float speed = 0.65 + uWindStrength * 0.45;
-        vec2 pStreak = floor(vWorldPos.xz * vec2(0.75, 2.1)) / vec2(0.75, 2.1);
-        float driftA = sin(pStreak.y * 0.92 + sin(pStreak.x * 0.22 + uTime * 0.55) * 1.4 + uTime * 1.25 * speed);
-        float driftB = sin(pStreak.y * 1.55 - pStreak.x * 0.14 - uTime * 0.92 * speed + 2.1);
-        float cellR = hash21(floor(vWorldPos.xz * vec2(0.32, 1.35) + vec2(uTime * 0.18 * speed, 0.0)));
-        float streakHighlight = step(0.68, driftA * 0.6 + driftB * 0.4) * step(0.45, cellR);
-        float streakShade = step(driftA * 0.65 + driftB * 0.35, -0.68);
-        waterCol += vec3(0.045, 0.085, 0.095) * streakHighlight;
-        waterCol -= vec3(0.025, 0.035, 0.045) * streakShade;
+        // 3 Non-harmonic multi-directional pixel ripple layers (ZERO diagonal stripes!)
+        float spd = 0.55 + uWindStrength * 0.45;
+        vec2 pPix = floor(vWorldPos.xz * 1.15) / 1.15;
+        float w1 = vnoise(pPix * vec2(0.11, 0.14) + vec2(uTime * 0.21 * spd, uTime * 0.09 * spd));
+        float w2 = vnoise(pPix * vec2(0.19, 0.13) * mat2(0.8, -0.6, 0.6, 0.8) + vec2(-uTime * 0.16 * spd, uTime * 0.13 * spd));
+        float w3 = vnoise(pPix * vec2(0.31, 0.27) * mat2(0.54, 0.84, -0.84, 0.54) + vec2(uTime * 0.12 * spd, -uTime * 0.18 * spd));
+        float ripple = w1 * 0.46 + w2 * 0.34 + w3 * 0.20;
 
-        // Crisp slender white pixel shoreline foam hugging beaches, islands & riverbanks
-        float wavePush = sin(uTime * 1.9 + pGrid.x * 0.26 + pGrid.y * 0.22) * 0.14;
-        float foamEdge = 1.0 - smoothstep(0.0, 0.38, depth + wavePush * 0.5);
-        float lapNoise = hash21(floor(vWorldPos.xz * vec2(0.95, 1.15) + vec2(0.0, floor(uTime * 1.4) * 0.15)));
-        float outerLap = step(0.64, 1.0 - abs(depth - (0.78 + wavePush)) * 2.8) * step(0.32, lapNoise) * (1.0 - smoothstep(0.0, 1.85, depth));
-        float riverBankFoam = step(0.55, edgeSample.g) * (1.0 - smoothstep(0.0, 0.46, depth)) * step(0.35, sin(pGrid.x * 0.75 - pGrid.y * 0.65 + uTime * 2.1) * 0.5 + 0.5);
-        float foamMask = clamp(step(0.35, foamEdge) * 0.92 + outerLap * 0.68 + riverBankFoam * 0.5, 0.0, 1.0);
-        waterCol = mix(waterCol, uFoamColor, foamMask * 0.84);
+        // Subtle calm contrast highlights/troughs fading in far distance to kill moiré
+        float rippleFade = 1.0 - smoothstep(260.0, 1100.0, vFogDepth);
+        float lightCrest = smoothstep(0.64, 0.78, ripple) * rippleFade;
+        float softTrough = smoothstep(0.34, 0.22, ripple) * rippleFade;
+        waterCol += vec3(0.055, 0.092, 0.105) * lightCrest;
+        waterCol -= vec3(0.022, 0.032, 0.044) * softTrough;
 
-        // Delicate pixelated sun-glint flecks
-        float cellHash = hash21(floor(vWorldPos.xz * vec2(0.95, 1.6)) + floor(uTime * 2.0) * 0.37);
+        // Analytical SDF slender white shoreline foam with organic low-frequency edge wobble
+        float edgeWobble = (vnoise(vWorldPos.xz * 0.16 + vec2(uTime * 0.28, -uTime * 0.22)) - 0.5) * 1.15;
+        float breath = sin(uTime * 1.45 + vWorldPos.x * 0.045 + vWorldPos.z * 0.038) * 0.35;
+        float sdfBand = distCoast + edgeWobble * 0.65 + breath;
+
+        // Inner slender foam kissing land/island shore
+        float innerFoam = (1.0 - smoothstep(0.35, 1.85, sdfBand)) * smoothstep(-0.08, 0.25, depth);
+        // Secondary broken outer ripple line along island & beach shallows
+        float outerRipple = (1.0 - smoothstep(0.0, 0.9, abs(sdfBand - 4.1))) * smoothstep(0.46, 0.72, w2) * 0.55;
+        // Analytical hint foam around bridge piers and riverbanks
+        float hintFoam = smoothstep(0.28, 0.76, foamHint * (0.65 + 0.55 * w3)) * smoothstep(0.0, 0.35, depth);
+
+        float foamMask = clamp(max(innerFoam * 0.88, max(outerRipple, hintFoam * 0.78)), 0.0, 1.0);
+        // Bright subtle turquoise ring just outside foam
+        float shoreGlow = (1.0 - smoothstep(0.0, 6.5, distCoast)) * 0.18;
+        waterCol = mix(waterCol, uShallowColor * 1.08, shoreGlow);
+        waterCol = mix(waterCol, uFoamColor, foamMask * 0.82);
+
+        // Soft pixel sun-glint flecks (no harsh banding)
+        float glintNoise = hash21(floor(vWorldPos.xz * 0.85) + floor(uTime * 2.2) * 0.19);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-        float spec = pow(max(halfVec.y, 0.0), 54.0);
-        float glint = step(0.95, cellHash) * step(0.05, spec) * (1.0 - foamMask);
-        waterCol = mix(waterCol, uSunColor * 1.18, clamp(spec * 0.32 + glint * 0.72, 0.0, 1.0));
+        float spec = pow(max(halfVec.y, 0.0), 62.0);
+        float glint = step(0.96, glintNoise) * step(0.06, spec) * (1.0 - foamMask) * rippleFade;
+        waterCol = mix(waterCol, uSunColor * 1.15, clamp(spec * 0.28 + glint * 0.65, 0.0, 1.0));
 
-        // Distance-matched FogExp2 so ocean melts infinitely into horizon sky
+        // Seamless distance fog into sky horizon
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
         vec3 finalCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-        gl_FragColor = vec4(finalCol, 0.92);
+        // Soft shore edge alpha feather so wet sand transition stays seamless
+        float alpha = mix(0.68, 0.94, smoothstep(-0.08, 1.25, depth));
+        gl_FragColor = vec4(finalCol, alpha);
         #include <colorspace_fragment>
       }
     `,
@@ -207,20 +264,20 @@ export function createWaterSystem(seed = 4207) {
       mat.uniforms.uDeepColor.value.set('#0b223d');
       mat.uniforms.uFoamColor.value.set('#a8cce0');
     } else if (preset.id === 'golden') {
-      mat.uniforms.uShallowColor.value.set('#5ea89b');
+      mat.uniforms.uShallowColor.value.set('#63aea1');
       mat.uniforms.uMidColor.value.set('#37728c');
-      mat.uniforms.uDeepColor.value.set('#22456e');
+      mat.uniforms.uDeepColor.value.set('#21446c');
       mat.uniforms.uFoamColor.value.set('#fff1db');
     } else if (preset.id === 'morning') {
-      mat.uniforms.uShallowColor.value.set('#52e0d4');
-      mat.uniforms.uMidColor.value.set('#2da2cc');
-      mat.uniforms.uDeepColor.value.set('#1c68a6');
+      mat.uniforms.uShallowColor.value.set('#55e2d6');
+      mat.uniforms.uMidColor.value.set('#2ca1cb');
+      mat.uniforms.uDeepColor.value.set('#1a66a4');
       mat.uniforms.uFoamColor.value.set('#f4fcfd');
     } else {
-      mat.uniforms.uShallowColor.value.set('#47dcd0');
-      mat.uniforms.uMidColor.value.set('#289cc9');
-      mat.uniforms.uDeepColor.value.set('#1964a2');
-      mat.uniforms.uFoamColor.value.set('#eefafc');
+      mat.uniforms.uShallowColor.value.set('#47e0d6');
+      mat.uniforms.uMidColor.value.set('#239bc8');
+      mat.uniforms.uDeepColor.value.set('#145694');
+      mat.uniforms.uFoamColor.value.set('#f0fbfd');
     }
   }
 

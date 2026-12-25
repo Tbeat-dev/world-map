@@ -1,6 +1,6 @@
 /**
  * 5-Biome definitions, soft blending weights, and quick-travel landmarks
- * for the 1920x1920m Quest-scale Ghibli Pixel Art Continent.
+ * for the 2800x2800m Quest-scale Ghibli Pixel Art Continent.
  * Pure JS (zero Three.js/DOM dependencies).
  */
 
@@ -61,28 +61,28 @@ function smoothstep(edge0, edge1, x) {
 
 /**
  * Compute smooth normalized weights for the 5 biomes at world position (x, z)
- * scaled for the expansive 1920x1920m continent.
+ * scaled for the expansive 2800x2800m continent.
  */
 export function getBiomeWeights(x, z, height, slope, noiseOffset = 0, mask = 0.0) {
-  const n = noiseOffset * 95.0;
+  const n = noiseOffset * 130.0;
 
   // 4) Coast beach & sandy islets: strong near sea level AND outer coastline
   const nearShore = 1.0 - smoothstep(0.45, 0.72, mask);
-  const coastW = clamp01((1.0 - smoothstep(1.8, 7.2, height)) * Math.max(nearShore, height < 0.25 ? 0.35 : 0.0));
+  const coastW = clamp01((1.0 - smoothstep(1.8, 7.6, height)) * Math.max(nearShore, height < 0.25 ? 0.35 : 0.0));
 
-  // 3) Highland & Snow Mountains (North: z < -220 or high elevation > 24m)
-  const northBias = smoothstep(-165.0, -355.0, z + n * 0.75);
-  const elevBias = smoothstep(21.0, 38.0, height);
+  // 3) Highland & Snow Mountains (North: z < -460 or very high alpine elevation > 48m)
+  const northBias = smoothstep(-380.0, -640.0, z + n * 0.75);
+  const elevBias = smoothstep(46.0, 62.0, height) * smoothstep(-160.0, -380.0, z);
   const highlandW = clamp01(Math.max(northBias * 0.94, elevBias));
 
-  // 2) Autumn Amber Forest (East: x > 240)
-  const eastW = smoothstep(185.0, 385.0, x + n * 0.9) * (1.0 - highlandW * 0.65);
+  // 2) Autumn Amber Forest (East: x > 480)
+  const eastW = smoothstep(390.0, 650.0, x + n * 0.9) * (1.0 - highlandW * 0.65);
 
-  // 5) Wetland & Streams (West: x < -220)
-  const westW = smoothstep(-180.0, -365.0, x + n * 0.9) * (1.0 - highlandW * 0.72);
+  // 5) Wetland & Streams (West: x < -460)
+  const westW = smoothstep(-370.0, -620.0, x + n * 0.9) * (1.0 - highlandW * 0.72);
 
-  // 1) Central Meadow Valley (broad sunlit plain encircling Cider Lake & Windrise)
-  const centerFalloff = 1.0 - smoothstep(160.0, 420.0, Math.hypot(x, z - 60));
+  // 1) Central Meadow Valley (broad sunlit plain encircling expanded Cider Lake & Windrise)
+  const centerFalloff = 1.0 - smoothstep(320.0, 680.0, Math.hypot(x, z - 80));
   const meadowW = clamp01(
     Math.max(centerFalloff * 0.85, 1.0 - Math.min(1, eastW + westW + highlandW * 0.92))
   );
@@ -93,8 +93,8 @@ export function getBiomeWeights(x, z, height, slope, noiseOffset = 0, mask = 0.0
   let w = westW * (1.0 - coastW * 0.55);
   let c = coastW * (height > -4.5 ? 1.0 : 0.75);
 
-  if (slope > 0.24 && height > 14.0) {
-    h += smoothstep(0.24, 0.45, slope) * 0.65;
+  if (slope > 0.28 && height > 44.0 && z < -380.0) {
+    h += smoothstep(0.28, 0.48, slope) * 0.65;
   }
 
   const sum = m + a + h + w + c;
@@ -128,9 +128,9 @@ export function getDominantBiomeId(weights) {
  * Clickable landmark warp presets shown on the minimap, world map, and quick bar.
  */
 export const LANDMARK_PRESETS = [
-  { id: 'tree', label: 'Cây Đại Thụ', biome: 'meadow', x: 168, z: 355 },
-  { id: 'autumn', label: 'Rừng Thu', biome: 'autumn', x: 520, z: -40 },
-  { id: 'snow', label: 'Đỉnh Tuyết', biome: 'highland', x: -22, z: -600 },
-  { id: 'coast', label: 'Bờ Biển', biome: 'coast', x: 92, z: 668 },
-  { id: 'wetland', label: 'Đầm Hồ', biome: 'wetland', x: -455, z: 60 },
+  { id: 'tree', label: 'Cây Đại Thụ', biome: 'meadow', x: 365, z: 580 },
+  { id: 'autumn', label: 'Rừng Thu', biome: 'autumn', x: 820, z: -80 },
+  { id: 'snow', label: 'Đỉnh Tuyết', biome: 'highland', x: -36, z: -930 },
+  { id: 'coast', label: 'Bờ Biển', biome: 'coast', x: 150, z: 995 },
+  { id: 'wetland', label: 'Đầm Hồ', biome: 'wetland', x: -820, z: 60 },
 ];

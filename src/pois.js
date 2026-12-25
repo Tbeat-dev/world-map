@@ -167,53 +167,100 @@ export function createPOISystem(textures, seed = 4207) {
       lGroup.add(crystal);
       flameItems.push({ mesh: crystal, baseY: 4.9, speed: 2.1, amp: 0.45, spin: true });
     } else if (poi.type === POI_TYPES.DUNGEON) {
-      // Colossal carved stone cliff portal facing South/Center!
-      const rotY = poi.x < 0 ? 1.15 : -0.25;
+      // Deeply anchored stone cliff portal facing South/Valley!
+      const isSnowCave = poi.biome === 'highland';
+      const rotY = poi.x < 0 ? 1.15 : -0.22;
       lGroup.rotation.y = rotY;
       mGroup.rotation.y = rotY;
 
-      const backWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(19, 16, 12)), matStoneDark);
-      backWall.position.set(0, 6.2, -5.5);
-      lGroup.add(backWall);
+      const caveWallMat = isSnowCave
+        ? trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0x768594 }))
+        : matStoneMoss;
+      const caveTrimMat = isSnowCave
+        ? trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0x9aa8b5 }))
+        : matStone;
+      const snowCapMat = trackMat(new THREE.MeshLambertMaterial({ color: 0xe6eff7 }));
 
-      // Massive flanking carved pillars
+      // Rear rock vault extending ~10m deep into mountainside & 8m downward (ZERO floating!)
+      const backVault = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(24, 24, 18)), caveWallMat);
+      backVault.position.set(0, 4.5, -8.8);
+      lGroup.add(backVault);
+
+      if (isSnowCave) {
+        // Thick snow mantle crowning cave roof & flanking boulder shoulders
+        const roofSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(22.5, 2.2, 16.5)), snowCapMat);
+        roofSnow.position.set(0, 15.8, -6.5);
+        roofSnow.rotation.x = 0.08;
+        lGroup.add(roofSnow);
+      }
+
+      // Flanking sculpted boulders burying side seams smoothly into cliff slope
+      const boulderGeo = trackGeo(new THREE.DodecahedronGeometry(1.0, 0));
+      const boulderSpecs = [
+        [-11.8, 3.2, -1.8, 6.2, 7.8, 5.8],
+        [11.8, 3.0, -2.0, 6.0, 7.4, 5.6],
+        [-9.2, 1.4, 2.6, 4.2, 3.6, 3.8],
+        [9.4, 1.6, 2.4, 4.4, 3.8, 4.0],
+      ];
+      for (const [bx, by, bz, sx, sy, sz] of boulderSpecs) {
+        const b = new THREE.Mesh(boulderGeo, caveWallMat);
+        b.position.set(bx, by, bz);
+        b.scale.set(sx, sy, sz);
+        b.rotation.set(0.18, bx * 0.11, -0.14);
+        lGroup.add(b);
+        if (isSnowCave) {
+          const cap = new THREE.Mesh(boulderGeo, snowCapMat);
+          cap.position.set(bx, by + sy * 0.72, bz);
+          cap.scale.set(sx * 0.85, sy * 0.28, sz * 0.82);
+          lGroup.add(cap);
+        }
+      }
+
+      // Massive flanking carved pillars sunk deeply below threshold
       for (const sx of [-6.8, 6.8]) {
-        const pillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 13.5, 4.4)), matStone);
-        pillar.position.set(sx, 5.8, 0.5);
+        const pillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.0, 18.5, 4.8)), caveTrimMat);
+        pillar.position.set(sx, 3.4, 0.5);
         lGroup.add(pillar);
-        const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.6, 1.4, 5.0)), matStoneMoss);
-        cap.position.set(sx, 12.6, 0.5);
+        const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 1.6, 5.4)), isSnowCave ? snowCapMat : matStoneMoss);
+        cap.position.set(sx, 12.8, 0.5);
         lGroup.add(cap);
       }
-      // Heavy lintel pediment
-      const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(18.5, 3.8, 4.8)), matStone);
-      lintel.position.set(0, 12.2, 0.5);
+
+      // Heavy lintel pediment + arched keystone
+      const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(19.2, 4.0, 5.2)), caveTrimMat);
+      lintel.position.set(0, 12.4, 0.5);
       lGroup.add(lintel);
+      if (isSnowCave) {
+        const lSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(19.4, 1.1, 5.0)), snowCapMat);
+        lSnow.position.set(0, 14.8, 0.5);
+        lGroup.add(lSnow);
+      }
       const crest = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.4, 0)), matFrostGlow);
-      crest.position.set(0, 14.5, 1.8);
+      crest.position.set(0, 14.5, 2.5);
       lGroup.add(crest);
 
-      // Pitch-black recessed cave portal void
-      const portalVoid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.6, 9.5, 1.6)), matCaveDark);
-      portalVoid.position.set(0, 4.6, 0.35);
+      // Deep shaded cave portal void (cool charcoal-slate instead of harsh void black)
+      const portalMat = trackMat(new THREE.MeshBasicMaterial({ color: isSnowCave ? 0x162230 : 0x181c18 }));
+      const portalVoid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.6, 10.6, 1.8)), portalMat);
+      portalVoid.position.set(0, 4.4, 0.35);
       lGroup.add(portalVoid);
 
-      // Broad stone entrance stairs
-      for (let s = 0; s < 4; s++) {
-        const st = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(13.0, 0.8, 2.2)), matStoneMoss);
-        st.position.set(0, 0.3 - s * 0.45, 2.8 + s * 2.0);
+      // Broad stone entrance stairs reaching smoothly down into SDF dirt trail
+      for (let s = 0; s < 5; s++) {
+        const st = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(13.6, 1.4, 2.6)), caveTrimMat);
+        st.position.set(0, -0.15 - s * 0.42, 2.8 + s * 2.1);
         lGroup.add(st);
       }
 
-      // 2 Glowing brazier torches flanking dungeon entrance (zero PointLight!)
+      // 2 Warm glowing emissive torches flanking dungeon gate (ZERO PointLights!)
       for (const sx of [-7.8, 7.8]) {
-        const brazier = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.9, 0.55, 2.8, 6)), matStoneDark);
-        brazier.position.set(sx, 1.4, 5.6);
+        const brazier = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 0.62, 3.6, 6)), caveWallMat);
+        brazier.position.set(sx, 1.2, 5.6);
         mGroup.add(brazier);
-        const flame = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.85, 0)), matFireGlow);
-        flame.position.set(sx, 3.3, 5.6);
+        const flame = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.92, 0)), matFireGlow);
+        flame.position.set(sx, 3.45, 5.6);
         mGroup.add(flame);
-        flameItems.push({ mesh: flame, baseY: 3.3, speed: 6.0, amp: 0.2 });
+        flameItems.push({ mesh: flame, baseY: 3.45, speed: 6.0, amp: 0.22 });
       }
     } else if (poi.type === POI_TYPES.HARBOR) {
       // Iconic Tall Red-and-Cream Striped Lighthouse!

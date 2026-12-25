@@ -3,18 +3,66 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import {
   CITY_CENTER,
   CITY_WALL_RADIUS,
-  CITY_GATE_HALF_SPAN,
-  CITY_GATE_CENTER,
-  CITY_WALL_VERTICES,
   CITY_TIER_Y,
-  CITY_BRIDGE,
-  CITY_EAST_PIER,
   WINDRISE_TREE,
   VILLAGES,
-  getCityTierHeight,
 } from './settlements.js';
+import {
+  CITY_WORLD_CENTER,
+  CITY_ROTATION_Y,
+  CITY_TIERS,
+  GATE_LOCAL,
+  BRIDGE_LOCAL,
+  BEACH_LOCAL,
+  WALL_EAST_CHAIN_LOCAL,
+  WALL_WEST_CHAIN_LOCAL,
+  CATHEDRAL_PROMONTORY_LOCAL,
+  WINDMILLS_LOCAL,
+  KNIGHTS_HQ_LOCAL,
+  STATUE_PLAZA_LOCAL,
+  CATHEDRAL_LOCAL,
+  STAIRS,
+  getCityTierHeightLocal,
+  cityLocalToWorld,
+} from './cityLayout.js';
 import { getTerrainHeight } from './terrain.js';
-import { PROP_LOD_RADIUS } from './worldConfig.js';
+import {
+  PROP_LOD_RADIUS,
+  UV_TILE_WALL_STONE,
+  UV_TILE_COBBLESTONE,
+} from './worldConfig.js';
+import { createCityGround } from './cityGround.js';
+import { createCityInterior } from './cityInterior.js';
+
+/**
+ * Defensive material sanitizer: auto-disables vertexColors when geometry lacks a color attribute,
+ * replaces missing textures cleanly, and ensures outward normals exist.
+ */
+export function sanitizeSceneMaterials(root, fallbackTex = null) {
+  let invalidVertexColorMeshes = 0;
+  let missingTextureMaterials = 0;
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const geo = obj.geometry;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      if (mat.vertexColors && (!geo || !geo.attributes || !geo.attributes.color)) {
+        mat.vertexColors = false;
+        mat.needsUpdate = true;
+        invalidVertexColorMeshes++;
+      }
+      if ('map' in mat && mat.map === undefined) {
+        if (fallbackTex) mat.map = fallbackTex;
+        missingTextureMaterials++;
+      }
+    }
+    if (geo && !geo.attributes.normal) {
+      geo.computeVertexNormals();
+    }
+  });
+  return { invalidVertexColorMeshes, missingTextureMaterials };
+}
 
 /**
  * Build a crisp pitched A-frame gabled roof geometry with overhanging eaves and tight pixel tile UVs.
@@ -57,7 +105,7 @@ function createGabledRoofGeometry(width, depth, ridgeHeight, overhang = 0.55) {
  * Apply vertical Ambient Occlusion (AO) tint via vertex colors so overhangs,
  * machicolation soffits, and ground contacts pop sharply with ZERO shadow-map cost.
  */
-function applyVerticalAO(geo, bottomShade = 0.65, topShade = 1.0) {
+function applyVerticalAO(geo, bottomShade = 0.78, topShade = 1.0) {
   const pos = geo.attributes.position;
   let minY = Infinity;
   let maxY = -Infinity;
@@ -80,10 +128,46 @@ function applyVerticalAO(geo, bottomShade = 0.65, topShade = 1.0) {
 }
 
 /**
+ * Defensive AO helper guaranteeing a valid `color` attribute on any geometry
+ * using a `vertexColors: true` material so it can never render solid black (0,0,0).
+ */
+function ensureWallAO(geo, bottomShade = 0.80, topShade = 1.0) {
+  if (!geo.attributes.color) {
+    applyVerticalAO(geo, bottomShade, topShade);
+  }
+  return geo;
+}
+
+/**
+ * Tile a CylinderGeometry's UVs in real-world meters around circumference & height.
+ */
+function applyCylinderMeterUVs(geo, radius, height, tileSize = UV_TILE_WALL_STONE) {
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  const uReps = Math.max(1, Math.round((Math.PI * 2 * radius) / tileSize));
+  const vReps = Math.max(1, height / tileSize);
+  for (let i = 0; i < pos.count; i++) {
+    const ny = Math.abs(norm.getY(i));
+    if (ny > 0.5) {
+      uv.setXY(i, (pos.getX(i) + radius) / tileSize, (pos.getZ(i) + radius) / tileSize);
+    } else {
+      const ang = Math.atan2(pos.getX(i), pos.getZ(i));
+      const u = (ang / (Math.PI * 2) + 0.5) * uReps;
+      const v = (pos.getY(i) + height * 0.5) / tileSize;
+      uv.setXY(i, u, v);
+    }
+  }
+  uv.needsUpdate = true;
+  void vReps;
+  return geo;
+}
+
+/**
  * Build a battered (sloped outward at bottom) trapezoidal wall prism centered on local X,
  * local Y in [0, height], local +Z pointing outward away from the city center.
  */
-function createBatteredPrismGeometry(len, bottomBack, bottomFront, topBack, topFront, height, tileU = 9.0, tileV = 9.0, bottomAO = 0.56, topAO = 0.90) {
+function createBatteredPrismGeometry(len, bottomBack, bottomFront, topBack, topFront, height, tileU = UV_TILE_WALL_STONE, tileV = UV_TILE_WALL_STONE, bottomAO = 0.78, topAO = 0.96) {
   const hx = len * 0.5;
   const uL = len / tileU;
   const vH = height / tileV;
@@ -126,7 +210,7 @@ function createBatteredPrismGeometry(len, bottomBack, bottomFront, topBack, topF
 /**
  * Tile a BoxGeometry's UVs in real-world meters so ashlar stones stay uniform across wall lengths.
  */
-function scaleBoxUVs(geo, width, height, depth, tileSize = 9.0) {
+function scaleBoxUVs(geo, width, height, depth, tileSize = UV_TILE_WALL_STONE) {
   const pos = geo.attributes.position;
   const norm = geo.attributes.normal;
   const uv = geo.attributes.uv;
@@ -216,17 +300,24 @@ export function createArchitectureSystem(textures, seed = 4207) {
   silhouetteGroup.name = 'architecture_silhouette';
   root.add(silhouetteGroup);
 
+  // Entire Mondstadt-style ship island + bridge rotated +45° around Y!
+  const cityRoot = new THREE.Group();
+  cityRoot.name = 'city_citadel_root';
+  cityRoot.position.set(CITY_WORLD_CENTER.x, 0, CITY_WORLD_CENTER.z);
+  cityRoot.rotation.y = CITY_ROTATION_Y;
+  root.add(cityRoot);
+
   // Per-zone micro-prop LOD groups toggled cleanly within PROP_LOD_RADIUS (260m)
-  const makeMicroZone = (name, x, z, radius = 0) => {
+  const makeMicroZone = (name, x, z, radius = 0, parent = root) => {
     const g = new THREE.Group();
     g.name = name;
-    root.add(g);
-    const zone = { name, x, z, radius, group: g, lamps: [], barrels: [], crates: [], fences: [], vines: [], flowers: [], pumpkins: [] };
-    return zone;
+    parent.add(g);
+    return { name, x, z, radius, group: g, lamps: [], barrels: [], crates: [], fences: [], vines: [], flowers: [], pumpkins: [] };
   };
-  const zoneCity = makeMicroZone('micro_city', CITY_CENTER.x, CITY_CENTER.z, CITY_WALL_RADIUS);
-  const zoneBridge = makeMicroZone('micro_bridge', 0, (CITY_BRIDGE.zStart + CITY_BRIDGE.zEnd) * 0.5, 65);
-  const zoneWindrise = makeMicroZone('micro_windrise', WINDRISE_TREE.x, WINDRISE_TREE.z, 25);
+  const bridgeMidW = cityLocalToWorld(BRIDGE_LOCAL.lx, (BRIDGE_LOCAL.zStart + BRIDGE_LOCAL.zEnd) * 0.5);
+  const zoneCity = makeMicroZone('micro_city', CITY_WORLD_CENTER.x, CITY_WORLD_CENTER.z, CITY_WALL_RADIUS, cityRoot);
+  const zoneBridge = makeMicroZone('micro_bridge', bridgeMidW.x, bridgeMidW.z, 135, cityRoot);
+  const zoneWindrise = makeMicroZone('micro_windrise', WINDRISE_TREE.x, WINDRISE_TREE.z, 40);
   const zoneSpringvale = makeMicroZone('micro_springvale', VILLAGES[0].x, VILLAGES[0].z, VILLAGES[0].radius);
   const zoneWinery = makeMicroZone('micro_winery', VILLAGES[1].x, VILLAGES[1].z, VILLAGES[1].radius);
   const zoneWatchpost = makeMicroZone('micro_watchpost', VILLAGES[2].x, VILLAGES[2].z, VILLAGES[2].radius);
@@ -239,6 +330,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
   let smokeIM = null;
   const chimneyOrigins = [];
   const blobShadowRecords = [];
+  const cityBlobShadowRecords = [];
   const battlementRecords = [];
   const parapetRecords = [];
 
@@ -255,6 +347,8 @@ export function createArchitectureSystem(textures, seed = 4207) {
   const outerTreeRecords = [];
   const outerBushRecords = [];
   const outerBoulderRecords = [];
+  let totalTowerCount = 0;
+  let crownedTowerCount = 0;
 
   const disposables = [];
   const trackGeo = (g) => { disposables.push(g); return g; };
@@ -262,12 +356,16 @@ export function createArchitectureSystem(textures, seed = 4207) {
 
   // Shared materials (ZERO external assets, ZERO PointLights!)
   const matStone = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xffffff }));
-  const matStoneDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xb0aba0 }));
+  const matStoneDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xc2bdb2 }));
   const matWallStoneAO = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xffffff, vertexColors: true }));
   const matPlinthAO = trackMat(new THREE.MeshLambertMaterial({ map: textures.castlePlinthStone, color: 0xffffff, vertexColors: true }));
-  const matStoneTrim = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xe6e1d5 }));
-  const matDarkRecess = trackMat(new THREE.MeshBasicMaterial({ color: 0x20221f }));
-  const matTunnelDark = trackMat(new THREE.MeshBasicMaterial({ color: 0x161816 }));
+  const matStoneTrim = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xeee9dc }));
+  const matDarkRecess = trackMat(new THREE.MeshBasicMaterial({ color: 0x3b3d39 }));
+  const matWindowDark = trackMat(new THREE.MeshBasicMaterial({ color: 0x2a3238 }));
+  const matTunnelDark = trackMat(new THREE.MeshBasicMaterial({ color: 0x312f2c }));
+  const matGateDoor = trackMat(new THREE.MeshLambertMaterial({ map: textures.gate_wood_door, color: 0xffffff, side: THREE.DoubleSide }));
+  const matPortcullis = trackMat(new THREE.MeshLambertMaterial({ map: textures.portcullis_iron, alphaTest: 0.5, side: THREE.DoubleSide }));
+  const matRoadMain = trackMat(new THREE.MeshLambertMaterial({ map: textures.road_main, color: 0xffffff }));
   const matCobble = trackMat(new THREE.MeshLambertMaterial({ map: textures.cobblestone, color: 0xffffff }));
   const matTudorWin = trackMat(new THREE.MeshLambertMaterial({ map: textures.tudorWindow, color: 0xffffff }));
   const matTudorIvy = trackMat(new THREE.MeshLambertMaterial({ map: textures.tudorWindowIvy, color: 0xffffff }));
@@ -278,14 +376,16 @@ export function createArchitectureSystem(textures, seed = 4207) {
     emissiveMap: textures.tudorWindowLitEmissive,
     emissiveIntensity: 0.14,
   }));
-  const matRoofTerracotta = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofTerracotta, color: 0xffffff }));
-  const matRoofTeal = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofTeal, color: 0xffffff }));
-  const matRoofCathedralSlate = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofCathedralSlate, color: 0xffffff }));
-  const matRoofBurgundy = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofBurgundy, color: 0xffffff }));
-  // Tiled repeating cobblestone materials so 320m courtyards show crisp pixel flagstones!
+  const matRoofTerracotta = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofTerracotta, color: 0xffffff, side: THREE.DoubleSide }));
+  const matRoofTeal = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofTeal, color: 0xffffff, side: THREE.DoubleSide }));
+  const matRoofCathedralSlate = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofCathedralSlate, color: 0xffffff, side: THREE.DoubleSide }));
+  const matRoofBurgundy = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofBurgundy, color: 0xffffff, side: THREE.DoubleSide }));
+  // World-meter tiled cobblestone materials (5m x 5m pavers -> zero Lego stretching!)
   const cobblePlazaTex = textures.cobblestone.clone();
   cobblePlazaTex.needsUpdate = true;
-  cobblePlazaTex.repeat.set(42, 42);
+  cobblePlazaTex.wrapS = THREE.RepeatWrapping;
+  cobblePlazaTex.wrapT = THREE.RepeatWrapping;
+  cobblePlazaTex.repeat.set(22, 22);
   disposables.push(cobblePlazaTex);
   const matCobblePlaza = trackMat(new THREE.MeshLambertMaterial({
     map: cobblePlazaTex,
@@ -297,7 +397,9 @@ export function createArchitectureSystem(textures, seed = 4207) {
 
   const cobbleT2Tex = textures.cobblestoneOchre.clone();
   cobbleT2Tex.needsUpdate = true;
-  cobbleT2Tex.repeat.set(30, 12);
+  cobbleT2Tex.wrapS = THREE.RepeatWrapping;
+  cobbleT2Tex.wrapT = THREE.RepeatWrapping;
+  cobbleT2Tex.repeat.set(22, 22);
   disposables.push(cobbleT2Tex);
   const matCobbleT2 = trackMat(new THREE.MeshLambertMaterial({
     map: cobbleT2Tex,
@@ -318,10 +420,13 @@ export function createArchitectureSystem(textures, seed = 4207) {
   const matScaffoldWood = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0xa6835c }));
   const matSail = trackMat(new THREE.MeshLambertMaterial({
     map: textures.windmillSail,
-    color: 0xfffcf2,
-    emissive: new THREE.Color('#fff5dc'),
+    color: 0xfffdf5,
+    emissive: new THREE.Color('#fff6e0'),
     emissiveMap: textures.windmillSail,
-    emissiveIntensity: 0.42,
+    emissiveIntensity: 0.45,
+    transparent: false,
+    alphaTest: 0,
+    depthWrite: true,
     side: THREE.DoubleSide,
   }));
   const matStatue = trackMat(new THREE.MeshLambertMaterial({ color: 0xd9e0e3 }));
@@ -379,6 +484,9 @@ export function createArchitectureSystem(textures, seed = 4207) {
 
   const addShadow = (x, y, z, rx, rz = rx) => {
     blobShadowRecords.push({ x, y: y + 0.08, z, rx, rz });
+  };
+  const addCityShadow = (lx, y, lz, rx, rz = rx) => {
+    cityBlobShadowRecords.push({ x: lx, y: y + 0.08, z: lz, rx, rz });
   };
 
   // Detailed European Tudor house builder (ivy variant, dormer windows, brick chimney!)
@@ -455,43 +563,44 @@ export function createArchitectureSystem(textures, seed = 4207) {
   }
 
   // Hero Mondstadt Windmill with 5-6 broad solid trapezoidal cream-white cloth sails!
-  function addWindmill(x, z, rotY, scale = 1.0, phase = 0, yBaseOverride = null, bladeCount = 5) {
+  function addWindmill(x, z, rotY, scale = 1.0, phase = 0, yBaseOverride = null, bladeCount = 5, parent = silhouetteGroup) {
     const yBase = yBaseOverride ?? getTerrainHeight(x, z, seed);
     const group = new THREE.Group();
     group.position.set(x, yBase, z);
     group.rotation.y = rotY;
 
-    const baseH = 11.2 * scale;
-    const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.5 * scale, 4.9 * scale, baseH + 4.0, 10)), matStone);
+    const baseH = 10.6 * scale;
+    const baseGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(3.4 * scale, 4.7 * scale, baseH + 4.0, 10), 4.0 * scale, baseH + 4.0, UV_TILE_WALL_STONE));
+    const base = new THREE.Mesh(baseGeo, matStone);
     base.position.y = baseH * 0.5 - 1.5;
     group.add(base);
 
-    const collar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(4.4 * scale, 4.1 * scale, 0.9 * scale, 10)), matWoodDark);
+    const collar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(4.2 * scale, 3.9 * scale, 0.9 * scale, 10)), matWoodDark);
     collar.position.y = baseH;
     group.add(collar);
 
-    const upperH = 13.8 * scale;
-    const upper = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.7 * scale, 3.6 * scale, upperH, 10)), matTudorWin);
+    const upperH = 12.6 * scale;
+    const upper = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.6 * scale, 3.5 * scale, upperH, 10)), matTudorWin);
     upper.position.y = baseH + upperH * 0.5;
     group.add(upper);
 
     // Conical teal-slate roof cap
-    const capH = 7.4 * scale;
-    const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.85 * scale, capH, 10)), matRoofTeal);
+    const capH = 7.0 * scale;
+    const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.75 * scale, capH, 10)), matRoofTeal);
     cap.position.y = baseH + upperH + capH * 0.48;
     group.add(cap);
-    const finial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14 * scale, 0.24 * scale, 3.2 * scale, 5)), matGoldTrim);
-    finial.position.y = baseH + upperH + capH + 1.1 * scale;
+    const finial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14 * scale, 0.24 * scale, 3.0 * scale, 5)), matGoldTrim);
+    finial.position.y = baseH + upperH + capH + 1.0 * scale;
     group.add(finial);
 
     const hub = new THREE.Group();
-    hub.position.set(0, baseH + upperH - 1.2 * scale, 3.35 * scale);
-    const hubAxle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.65 * scale, 0.65 * scale, 1.8 * scale, 6)), matWoodDark);
+    hub.position.set(0, baseH + upperH - 1.2 * scale, 3.25 * scale);
+    const hubAxle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.62 * scale, 0.62 * scale, 1.8 * scale, 6)), matWoodDark);
     hubAxle.rotation.x = Math.PI * 0.5;
     hub.add(hubAxle);
 
     // Broad solid trapezoidal cream linen canvas sail geometry!
-    const sailLen = 13.4 * scale;
+    const sailLen = 12.4 * scale;
     const sailShape = new THREE.Shape();
     sailShape.moveTo(0.2 * scale, 1.6 * scale);
     sailShape.lineTo(1.55 * scale, 1.6 * scale);
@@ -506,13 +615,14 @@ export function createArchitectureSystem(textures, seed = 4207) {
       sUv.setXY(k, sPos.getX(k) / (3.45 * scale), (sPos.getY(k) - 1.6 * scale) / ((sailLen - 1.6 * scale)));
     }
     sUv.needsUpdate = true;
-    const sparGeo = trackGeo(new THREE.BoxGeometry(0.32 * scale, sailLen + 0.5 * scale, 0.28 * scale));
+    const sparGeo = trackGeo(new THREE.BoxGeometry(0.24 * scale, sailLen + 0.35 * scale, 0.22 * scale));
 
     for (let i = 0; i < bladeCount; i++) {
       const arm = new THREE.Group();
       arm.rotation.z = (i * Math.PI * 2) / bladeCount;
+      // Place slender wood frame spar cleanly along the leading inner edge (no center bar splitting cloth)
       const spar = new THREE.Mesh(sparGeo, matWoodDark);
-      spar.position.y = sailLen * 0.5;
+      spar.position.set(0.12 * scale, sailLen * 0.5, 0.04 * scale);
       arm.add(spar);
 
       const sail = new THREE.Mesh(sailGeo, matSail);
@@ -523,9 +633,10 @@ export function createArchitectureSystem(textures, seed = 4207) {
 
     hub.rotation.z = phase;
     group.add(hub);
-    silhouetteGroup.add(group);
+    parent.add(group);
     animatedWindmills.push({ hub, speed: 0.28 + (phase % 0.14), phase });
-    addShadow(x, yBase, z, 6.2 * scale, 6.2 * scale);
+    if (parent === cityRoot) addCityShadow(x, yBase, z, 6.2 * scale, 6.2 * scale);
+    else addShadow(x, yBase, z, 6.2 * scale, 6.2 * scale);
   }
 
   function addWatchtower(x, yBase, z, radius = 6.2, height = 22.0, roofH = 11.5) {
@@ -607,7 +718,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
     zone.group.add(g);
   }
 
-  function addBanner(x, y, z, rotY, scale = 1.0, useCrimson = false) {
+  function addBanner(x, y, z, rotY, scale = 1.0, useCrimson = false, parent = silhouetteGroup) {
     const h = (useCrimson ? 6.2 : 5.2) * scale;
     const w = 2.4 * scale;
     const geo = trackGeo(new THREE.PlaneGeometry(w, h, 2, 6));
@@ -615,1475 +726,1064 @@ export function createArchitectureSystem(textures, seed = 4207) {
     const mesh = new THREE.Mesh(geo, useCrimson ? matBannerCrimson : matBanner);
     mesh.position.set(x, y, z);
     mesh.rotation.y = rotY;
-    silhouetteGroup.add(mesh);
-  }
-
-  function addStoneStaircase(x, zBottom, yBottom, zTop, yTop, width) {
-    const steps = 12;
-    const dz = (zTop - zBottom) / steps;
-    const dy = (yTop - yBottom) / steps;
-    const stepGeos = [];
-    for (let i = 0; i < steps; i++) {
-      const sg = new THREE.BoxGeometry(width, Math.abs(dy) + 0.9, Math.abs(dz) + 0.4);
-      sg.translate(x, yBottom + dy * (i + 0.5) - 0.25, zBottom + dz * (i + 0.5));
-      stepGeos.push(sg);
-    }
-    const merged = trackGeo(mergeGeometries(stepGeos, false));
-    stepGeos.forEach((g) => g.dispose());
-    silhouetteGroup.add(new THREE.Mesh(merged, matCobble));
-
-    const slopeLen = Math.hypot(zTop - zBottom, yTop - yBottom);
-    const angle = Math.atan2(yTop - yBottom, zBottom - zTop);
-    const railGeo = trackGeo(new THREE.BoxGeometry(1.3, 2.2, slopeLen));
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(railGeo, matStoneDark);
-      rail.position.set(x + side * (width * 0.5 + 0.55), (yBottom + yTop) * 0.5 + 0.65, (zBottom + zTop) * 0.5);
-      rail.rotation.x = angle;
-      silhouetteGroup.add(rail);
-    }
+    parent.add(mesh);
   }
 
   // =========================================================================
-  // 1. GRAND ~115m × 14m MULTI-ARCH SOUTH STONE BRIDGE + GATEHOUSES BOTH ENDS
+  // 1. STRAIGHT SE 214m x 17m MULTI-ARCH STONE BRIDGE -> MAINLAND CROSSROADS
   // =========================================================================
   {
-    const bLen = CITY_BRIDGE.zEnd - CITY_BRIDGE.zStart;
-    const segs = 16;
+    const bLen = BRIDGE_LOCAL.zEnd - BRIDGE_LOCAL.zStart;
+    const segs = 28;
     const segLen = bLen / segs;
     const deckGeos = [];
     const underGeos = [];
+    const archRibGeos = [];
 
     for (let i = 0; i < segs; i++) {
       const t = (i + 0.5) / segs;
-      const z = CITY_BRIDGE.zStart + t * bLen;
-      const arch = Math.sin(t * Math.PI) * CITY_BRIDGE.archHeight;
-      const slope = Math.cos(t * Math.PI) * (Math.PI / bLen) * CITY_BRIDGE.archHeight;
+      const z = BRIDGE_LOCAL.zStart + t * bLen;
+      const arch = Math.sin(t * Math.PI) * BRIDGE_LOCAL.archHeight;
+      const slope = Math.cos(t * Math.PI) * (Math.PI / bLen) * BRIDGE_LOCAL.archHeight;
       const tilt = -Math.atan(slope);
 
-      const dGeo = new THREE.BoxGeometry(CITY_BRIDGE.width, 1.1, segLen + 0.35);
+      const dGeo = scaleBoxUVs(new THREE.BoxGeometry(BRIDGE_LOCAL.width, 1.1, segLen + 0.35), BRIDGE_LOCAL.width, 1.1, segLen + 0.35, UV_TILE_COBBLESTONE);
       dGeo.rotateX(tilt);
-      dGeo.translate(CITY_BRIDGE.x, CITY_BRIDGE.deckY + arch - 0.55, z);
+      dGeo.translate(BRIDGE_LOCAL.lx, BRIDGE_LOCAL.deckY + arch - 0.55, z);
       deckGeos.push(dGeo);
 
-      const uGeo = new THREE.BoxGeometry(CITY_BRIDGE.width + 0.5, 1.6, segLen + 0.4);
+      const uGeo = scaleBoxUVs(new THREE.BoxGeometry(BRIDGE_LOCAL.width + 0.7, 1.9, segLen + 0.4), BRIDGE_LOCAL.width + 0.7, 1.9, segLen + 0.4, UV_TILE_WALL_STONE);
       uGeo.rotateX(tilt);
-      uGeo.translate(CITY_BRIDGE.x, CITY_BRIDGE.deckY + arch - 1.55, z);
+      uGeo.translate(BRIDGE_LOCAL.lx, BRIDGE_LOCAL.deckY + arch - 1.7, z);
       underGeos.push(uGeo);
 
       for (const side of [-1, 1]) {
         parapetRecords.push({
-          x: CITY_BRIDGE.x + side * (CITY_BRIDGE.width * 0.5 - 0.55),
-          y: CITY_BRIDGE.deckY + arch + 0.72,
+          x: BRIDGE_LOCAL.lx + side * (BRIDGE_LOCAL.width * 0.5 - 0.6),
+          y: BRIDGE_LOCAL.deckY + arch + 0.75,
           z,
-          sx: 1.0,
-          sy: 1.4,
+          sx: 1.05,
+          sy: 1.48,
           sz: segLen * 0.96,
         });
       }
     }
 
+    // Airy recessed stone arch rings spanning cleanly between each pair of piers
+    const pierStops = [BRIDGE_LOCAL.zStart, ...BRIDGE_LOCAL.piersZ, BRIDGE_LOCAL.zEnd];
+    for (let p = 0; p < pierStops.length - 1; p++) {
+      const zA = pierStops[p];
+      const zB = pierStops[p + 1];
+      const span = zB - zA;
+      const zMid = (zA + zB) * 0.5;
+      const tMid = (zMid - BRIDGE_LOCAL.zStart) / bLen;
+      const archMid = Math.sin(tMid * Math.PI) * BRIDGE_LOCAL.archHeight;
+      const ribGeo = scaleBoxUVs(new THREE.BoxGeometry(BRIDGE_LOCAL.width + 1.0, 1.6, span * 0.72), BRIDGE_LOCAL.width + 1.0, 1.6, span * 0.72, UV_TILE_WALL_STONE);
+      ribGeo.translate(BRIDGE_LOCAL.lx, BRIDGE_LOCAL.deckY + archMid - 2.9, zMid);
+      archRibGeos.push(ribGeo);
+    }
+
     const mergedDeck = trackGeo(mergeGeometries(deckGeos, false));
     const mergedUnder = trackGeo(mergeGeometries(underGeos, false));
+    const mergedRibs = trackGeo(mergeGeometries(archRibGeos, false));
     deckGeos.forEach((g) => g.dispose());
     underGeos.forEach((g) => g.dispose());
-    silhouetteGroup.add(new THREE.Mesh(mergedDeck, matCobble));
-    silhouetteGroup.add(new THREE.Mesh(mergedUnder, matStone));
+    archRibGeos.forEach((g) => g.dispose());
+    cityRoot.add(new THREE.Mesh(mergedDeck, matCobble));
+    cityRoot.add(new THREE.Mesh(mergedUnder, matStone));
+    cityRoot.add(new THREE.Mesh(mergedRibs, matStoneDark));
 
-    const pierGeo = trackGeo(new THREE.BoxGeometry(CITY_BRIDGE.width + 1.4, 13.5, 4.6));
-    const capGeo = trackGeo(new THREE.BoxGeometry(CITY_BRIDGE.width + 2.6, 1.2, 5.4));
-    for (const pz of CITY_BRIDGE.piersZ) {
-      const t = (pz - CITY_BRIDGE.zStart) / bLen;
-      const arch = Math.sin(t * Math.PI) * CITY_BRIDGE.archHeight;
+    const pierGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(BRIDGE_LOCAL.width + 2.0, 17.5, 5.2), BRIDGE_LOCAL.width + 2.0, 17.5, 5.2, UV_TILE_WALL_STONE));
+    const capGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(BRIDGE_LOCAL.width + 3.2, 1.35, 6.2), BRIDGE_LOCAL.width + 3.2, 1.35, 6.2, UV_TILE_WALL_STONE));
+    for (const pz of BRIDGE_LOCAL.piersZ) {
+      const t = (pz - BRIDGE_LOCAL.zStart) / bLen;
+      const arch = Math.sin(t * Math.PI) * BRIDGE_LOCAL.archHeight;
       const pier = new THREE.Mesh(pierGeo, matStoneDark);
-      pier.position.set(CITY_BRIDGE.x, CITY_BRIDGE.deckY + arch - 7.1, pz);
-      silhouetteGroup.add(pier);
+      pier.position.set(BRIDGE_LOCAL.lx, BRIDGE_LOCAL.deckY + arch - 9.2, pz);
+      cityRoot.add(pier);
 
-      const cap = new THREE.Mesh(capGeo, matStone);
-      cap.position.set(CITY_BRIDGE.x, CITY_BRIDGE.deckY + arch - 1.6, pz);
-      silhouetteGroup.add(cap);
+      const cap = new THREE.Mesh(capGeo, matStoneTrim);
+      cap.position.set(BRIDGE_LOCAL.lx, BRIDGE_LOCAL.deckY + arch - 1.9, pz);
+      cityRoot.add(cap);
 
       for (const side of [-1, 1]) {
         zoneBridge.lamps.push({
-          x: CITY_BRIDGE.x + side * (CITY_BRIDGE.width * 0.5 - 0.45),
-          y: CITY_BRIDGE.deckY + arch + 1.2,
+          x: BRIDGE_LOCAL.lx + side * (BRIDGE_LOCAL.width * 0.5 - 0.55),
+          y: BRIDGE_LOCAL.deckY + arch + 1.3,
           z: pz,
         });
       }
     }
 
-    // South Lakeside Gatehouse & stone approach cheeks feeding cleanly onto offset bridge
-    const bx = CITY_BRIDGE.x;
-    const bhGroup = new THREE.Group();
-    bhGroup.position.set(bx, 4.3, CITY_BRIDGE.zEnd);
-    const pillarGeo = trackGeo(new THREE.BoxGeometry(4.0, 12.6, 4.6));
+    // Bridge-to-gate cheek walls & welcoming lanterns
     for (const side of [-1, 1]) {
-      const pl = new THREE.Mesh(pillarGeo, matStone);
-      pl.position.set(side * 8.4, 5.6, 0);
-      bhGroup.add(pl);
-      const pBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 3.4, 5.4)), matPlinthAO);
-      pBase.position.set(side * 8.4, 0.5, 0);
-      bhGroup.add(pBase);
-      const pCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.0, 1.4, 5.6)), matStoneTrim);
-      pCrown.position.set(side * 8.4, 12.2, 0);
-      bhGroup.add(pCrown);
-      const pCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.4, 0.5, 6.0)), matStoneDark);
-      pCap.position.set(side * 8.4, 13.1, 0);
-      bhGroup.add(pCap);
-    }
-    const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(20.6, 2.8, 3.8)), matStone);
-    lintel.position.set(0, 10.9, 0);
-    bhGroup.add(lintel);
-    const archTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(13.2, 1.0, 4.2)), matStoneDark);
-    archTrim.position.set(0, 9.2, 0);
-    bhGroup.add(archTrim);
-    const crenGeo = trackGeo(new THREE.BoxGeometry(2.0, 1.5, 1.4));
-    for (let cx = -6.0; cx <= 6.0; cx += 3.0) {
-      const c = new THREE.Mesh(crenGeo, matStoneDark);
-      c.position.set(cx, 13.0, 1.15);
-      bhGroup.add(c);
-    }
-    silhouetteGroup.add(bhGroup);
-    addBanner(bx - 8.4, 10.0, CITY_BRIDGE.zEnd + 2.6, 0, 1.05, true);
-    addBanner(bx + 8.4, 10.0, CITY_BRIDGE.zEnd + 2.6, 0, 1.05, true);
-
-    // Bridge-to-Gate apron cheek walls + low lanterns & stone flower boxes at gate foot!
-    for (const side of [-1, 1]) {
-      const cheek = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 2.1, 11.0)), matStone);
-      cheek.position.set(bx + side * 7.8, CITY_TIER_Y.tier1 + 0.9, CITY_GATE_CENTER.z + 7.0);
-      silhouetteGroup.add(cheek);
-      const cheekCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.35, 11.4)), matStoneTrim);
-      cheekCap.position.set(bx + side * 7.8, CITY_TIER_Y.tier1 + 2.05, CITY_GATE_CENTER.z + 7.0);
-      silhouetteGroup.add(cheekCap);
-
-      zoneBridge.lamps.push({ x: bx + side * 8.2, y: CITY_TIER_Y.tier1 + 0.15, z: CITY_GATE_CENTER.z + 10.0 });
-      zoneBridge.flowers.push({ x: bx + side * 11.2, y: CITY_TIER_Y.tier1 + 0.14, z: CITY_GATE_CENTER.z + 9.2 });
-    }
-  }
-
-  // Secondary East Wooden Harbor Causeway / Pier (~100m exit out of citadel!)
-  {
-    const eLen = CITY_EAST_PIER.xEnd - CITY_EAST_PIER.xStart;
-    const deck = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(eLen, 0.75, CITY_EAST_PIER.width)),
-      matWoodDark
-    );
-    deck.position.set((CITY_EAST_PIER.xStart + CITY_EAST_PIER.xEnd) * 0.5, CITY_EAST_PIER.deckY, CITY_EAST_PIER.z);
-    silhouetteGroup.add(deck);
-
-    const pileGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.52, 11.0, 6));
-    for (const px of CITY_EAST_PIER.piersX) {
-      for (const sz of [-2.8, 2.8]) {
-        const pile = new THREE.Mesh(pileGeo, matBarrel);
-        pile.position.set(px, CITY_EAST_PIER.deckY - 4.8, CITY_EAST_PIER.z + sz);
-        silhouetteGroup.add(pile);
-      }
-      zoneBridge.lamps.push({ x: px, y: CITY_EAST_PIER.deckY + 0.35, z: CITY_EAST_PIER.z + 3.1 });
-    }
-    // Low timber side rails running cleanly along the East Pier causeway
-    const railGeo = trackGeo(new THREE.BoxGeometry(eLen - 2.0, 0.48, 0.36));
-    for (const sz of [-CITY_EAST_PIER.width * 0.5 + 0.25, CITY_EAST_PIER.width * 0.5 - 0.25]) {
-      const rail = new THREE.Mesh(railGeo, matBarrel);
-      rail.position.set((CITY_EAST_PIER.xStart + CITY_EAST_PIER.xEnd) * 0.5, CITY_EAST_PIER.deckY + 0.62, CITY_EAST_PIER.z + sz);
-      silhouetteGroup.add(rail);
+      const cheek = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(1.5, 2.2, 12.0), 1.5, 2.2, 12.0, UV_TILE_WALL_STONE)), matStone);
+      cheek.position.set(GATE_LOCAL.lx + side * (BRIDGE_LOCAL.width * 0.5 + 0.35), CITY_TIERS.tier1 + 1.0, GATE_LOCAL.lz + 6.5);
+      cityRoot.add(cheek);
+      zoneBridge.lamps.push({ x: GATE_LOCAL.lx + side * (BRIDGE_LOCAL.width * 0.5 + 0.2), y: CITY_TIERS.tier1 + 0.15, z: GATE_LOCAL.lz + 10.2 });
     }
   }
 
   // =========================================================================
-  // 2. CLOSED 15-VERTEX MONDSTADT FORTRESS WALL — 4-TIER DETAIL, SQUARE GATE
-  //    TOWERS, RECESSED DOUBLE-ARCH GATEHOUSE & OCTAGONAL BASTION TOWERS!
+  // 2. MAIN-CITY-ONLY FORTRESS WALLS (6m ASHLLAR UV, 2.4x SCALE PERIMETER)
+  //    NO curtain wall encloses the NW Cathedral promontory!
   // =========================================================================
   {
-    const verts = CITY_WALL_VERTICES;
-    const N = verts.length;
-
-    const getWallTopAtZ = (z) => {
-      const t = Math.max(0, Math.min(1, (-z - 60) / 160));
-      return 19.2 + t * t * (3 - 2 * t) * 7.8; // 19.2m south -> 27.0m north crown
+    const getWallTopAtZ = (lz) => {
+      const t = Math.max(0, Math.min(1, (GATE_LOCAL.lz - lz) / 340));
+      return 19.5 + t * t * (3 - 2 * t) * 8.5; // 19.5m gate -> 28.0m north crown
     };
+    const getWallBaseAt = (lx, lz) => Math.max(CITY_TIERS.tier1, getCityTierHeightLocal(lx, lz) * 0.72);
 
-    const getWallBaseAt = (x, z) => {
-      return Math.max(CITY_TIER_Y.tier1, getCityTierHeight(x, z) * 0.62);
-    };
+    const buildWallChain = (chain) => {
+      for (let i = 0; i < chain.length - 1; i++) {
+        const v0 = chain[i];
+        const v1 = chain[i + 1];
+        const dx = v1.lx - v0.lx;
+        const dz = v1.lz - v0.lz;
+        const segLen = Math.hypot(dx, dz);
+        const mx = (v0.lx + v1.lx) * 0.5;
+        const mz = (v0.lz + v1.lz) * 0.5;
 
-    // Build EVERY wall segment [i] -> [(i+1)%N] around the closed polygon!
-    // Segment N-1 -> 0 is the South Great Gate (spanned solidly by the Gatehouse block).
-    for (let i = 0; i < N; i++) {
-      const v0 = verts[i];
-      const v1 = verts[(i + 1) % N];
-      if (i === N - 1) continue; // Gatehouse fills the exact span between gate_west (14) and gate_east (0)!
-
-      const dx = v1.x - v0.x;
-      const dz = v1.z - v0.z;
-      const segLen = Math.hypot(dx, dz);
-      const mx = (v0.x + v1.x) * 0.5;
-      const mz = (v0.z + v1.z) * 0.5;
-
-      // Guarantee outward unit normal points cleanly away from CITY_CENTER!
-      let nx = -dz / segLen;
-      let nz = dx / segLen;
-      if (nx * (mx - CITY_CENTER.x) + nz * (mz - CITY_CENTER.z) < 0) {
-        nx = -nx;
-        nz = -nz;
-      }
-      const rotY = Math.atan2(nx, nz); // local +Z points along outward normal (nx, nz)
-      const tx = nz;  // local +X tangent unit vector along edge
-      const tz = -nx;
-
-      const baseY = getWallBaseAt(mx, mz);
-      const topY = getWallTopAtZ(mz);
-      const deepFloor = Math.min(baseY - 8.5, -6.5); // sunk deep below lakebed / slope!
-      const plinthTop = baseY + 3.6;
-      const plinthH = plinthTop - deepFloor;
-      const bodyTop = topY - 2.6;
-      const bodyH = Math.max(6.0, bodyTop - plinthTop);
-      const segOver = segLen + 2.4; // extend slightly into flanking towers -> ZERO corner cracks!
-
-      const isEastPierSeg = mx > CITY_CENTER.x + 125 && Math.abs(mz - CITY_CENTER.z) < 28;
-
-      const segGroup = new THREE.Group();
-      segGroup.position.set(mx, 0, mz);
-      segGroup.rotation.y = rotY;
-
-      // Tier 1: Battered dark mossy stone plinth (flares +1.5m outward at base)
-      const plinthGeo = trackGeo(
-        createBatteredPrismGeometry(segOver, 2.8, 3.8, 2.2, 2.2, plinthH, 10.0, 8.0, 0.56, 0.88)
-      );
-      const plinthMesh = new THREE.Mesh(plinthGeo, matPlinthAO);
-      plinthMesh.position.y = deepFloor;
-      segGroup.add(plinthMesh);
-
-      // Tier 2: Main dressed ashlar curtain wall with vertical AO (darkened under cornice overhang)
-      const bodyGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, bodyH, 4.4), segOver, bodyH, 4.4, 9.0));
-      applyVerticalAO(bodyGeo, 0.72, 0.64); // dark shadow tuck near base & right under overhanging cornice!
-      const bodyMesh = new THREE.Mesh(bodyGeo, matWallStoneAO);
-      bodyMesh.position.y = plinthTop + bodyH * 0.5;
-      segGroup.add(bodyMesh);
-
-      // Tier 3: Projecting horizontal cornice ledge (0.95m outward overhang)
-      const corniceGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 0.95, 5.5), segOver, 0.95, 5.5, 8.0));
-      const corniceMesh = new THREE.Mesh(corniceGeo, matStoneTrim);
-      corniceMesh.position.set(0, topY - 2.1, 0.45);
-      segGroup.add(corniceMesh);
-
-      // Tier 4a: Wall-walk cobblestone deck (~2.8m wide inside parapet) + inner low safety curb
-      const walkGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 0.85, 5.8), segOver, 0.85, 5.8, 7.0));
-      const walkMesh = new THREE.Mesh(walkGeo, matCobble);
-      walkMesh.position.set(0, topY - 1.2, 0.4);
-      segGroup.add(walkMesh);
-
-      const outerParapetGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.4, 1.35), segOver, 1.4, 1.35, 7.5));
-      applyVerticalAO(outerParapetGeo, 0.82, 1.0);
-      const outerParapet = new THREE.Mesh(outerParapetGeo, matWallStoneAO);
-      outerParapet.position.set(0, topY - 0.1, 2.55);
-      segGroup.add(outerParapet);
-
-      const innerCurbGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.1, 0.85), segOver, 1.1, 0.85, 7.5));
-      const innerCurb = new THREE.Mesh(innerCurbGeo, matStoneDark);
-      innerCurb.position.set(0, topY - 0.25, -2.05);
-      segGroup.add(innerCurb);
-
-      // East Pier arched postern portal seated flush on pier deck level!
-      if (isEastPierSeg) {
-        const pFloor = CITY_EAST_PIER.deckY - 0.05;
-        const jambGeo = trackGeo(new THREE.BoxGeometry(1.6, 8.2, 5.8));
-        for (const sx of [-4.2, 4.2]) {
-          const j = new THREE.Mesh(jambGeo, matStoneTrim);
-          j.position.set(sx, pFloor + 3.8, 0.65);
-          segGroup.add(j);
+        // Outward normal away from city hub (0, 28)
+        let nx = -dz / segLen;
+        let nz = dx / segLen;
+        if (nx * mx + nz * (mz - 28) < 0) {
+          nx = -nx;
+          nz = -nz;
         }
-        const pHead = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.0, 1.7, 6.0)), matStoneTrim);
-        pHead.position.set(0, pFloor + 8.35, 0.65);
-        segGroup.add(pHead);
-        const pApron = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.8, 0.7, 7.2)), matCobble);
-        pApron.position.set(0, pFloor, 2.2);
-        segGroup.add(pApron);
-        const pVoid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 7.2, 5.4)), matTunnelDark);
-        pVoid.position.set(0, pFloor + 3.7, 0.15);
-        segGroup.add(pVoid);
-      }
+        const rotY = Math.atan2(nx, nz);
+        const tx = nz;
+        const tz = -nx;
 
-      silhouetteGroup.add(segGroup);
+        const baseY = getWallBaseAt(mx, mz);
+        const topY = getWallTopAtZ(mz);
+        const deepFloor = Math.min(baseY - 10.5, -8.5);
+        const plinthTop = baseY + 4.2;
+        const plinthH = plinthTop - deepFloor;
+        const bodyTop = topY - 2.6;
+        const bodyH = Math.max(6.5, bodyTop - plinthTop);
+        const segOver = segLen + 3.2;
 
-      // Populate InstancedMesh records along the outward face (keep clear of corner tower radii)
-      const usableHalf = Math.max(0, segLen * 0.5 - 6.8);
+        const segGroup = new THREE.Group();
+        segGroup.position.set(mx, 0, mz);
+        segGroup.rotation.y = rotY;
 
-      // Buttresses every ~16m
-      const butSpacing = 16.0;
-      const numBut = Math.floor((usableHalf * 2) / butSpacing);
-      for (let b = 0; b <= numBut; b++) {
-        const s = numBut === 0 ? 0 : -usableHalf + (b / numBut) * usableHalf * 2;
-        if (isEastPierSeg && Math.abs(s) < 7.0) continue;
-        const bx = mx + tx * s + nx * 2.55;
-        const bz = mz + tz * s + nz * 2.55;
-        wallButtressRecords.push({
-          x: bx,
-          y: plinthTop + bodyH * 0.46,
-          z: bz,
-          rotY,
-          sy: bodyH * 0.92,
-        });
-        // Arrow slit halfway between consecutive buttresses
-        if (b < numBut) {
-          const sMid = s + (usableHalf * 2) / (numBut * 2);
-          if (!(isEastPierSeg && Math.abs(sMid) < 7.5)) {
-            wallArrowSlitRecords.push({
-              x: mx + tx * sMid + nx * 2.26,
-              y: plinthTop + bodyH * 0.56,
-              z: mz + tz * sMid + nz * 2.26,
-              rotY,
-            });
+        const plinthGeo = trackGeo(createBatteredPrismGeometry(segOver, 3.4, 4.6, 3.0, 3.0, plinthH, UV_TILE_WALL_STONE, UV_TILE_WALL_STONE, 0.74, 0.94));
+        const plinthMesh = new THREE.Mesh(plinthGeo, matPlinthAO);
+        plinthMesh.position.y = deepFloor;
+        segGroup.add(plinthMesh);
+
+        const bodyGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, bodyH, 6.2), segOver, bodyH, 6.2, UV_TILE_WALL_STONE));
+        applyVerticalAO(bodyGeo, 0.80, 0.96);
+        const bodyMesh = new THREE.Mesh(bodyGeo, matWallStoneAO);
+        bodyMesh.position.y = plinthTop + bodyH * 0.5;
+        segGroup.add(bodyMesh);
+
+        const corniceGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.0, 7.4), segOver, 1.0, 7.4, UV_TILE_WALL_STONE));
+        const corniceMesh = new THREE.Mesh(corniceGeo, matStoneTrim);
+        corniceMesh.position.set(0, topY - 2.0, 0.5);
+        segGroup.add(corniceMesh);
+
+        const walkGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 0.85, 7.6), segOver, 0.85, 7.6, UV_TILE_COBBLESTONE));
+        const walkMesh = new THREE.Mesh(walkGeo, matCobble);
+        walkMesh.position.set(0, topY - 1.15, 0.45);
+        segGroup.add(walkMesh);
+
+        const outerParapetGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.5, 1.4), segOver, 1.5, 1.4, UV_TILE_WALL_STONE));
+        applyVerticalAO(outerParapetGeo, 0.86, 1.0);
+        const outerParapet = new THREE.Mesh(outerParapetGeo, matWallStoneAO);
+        outerParapet.position.set(0, topY - 0.1, 3.4);
+        segGroup.add(outerParapet);
+
+        const innerCurbGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.1, 0.95), segOver, 1.1, 0.95, UV_TILE_WALL_STONE));
+        const innerCurb = new THREE.Mesh(innerCurbGeo, matStoneDark);
+        innerCurb.position.set(0, topY - 0.2, -2.9);
+        segGroup.add(innerCurb);
+
+        cityRoot.add(segGroup);
+
+        const usableHalf = Math.max(0, segLen * 0.5 - 9.5);
+        const numBut = Math.floor((usableHalf * 2) / 20.0);
+        for (let b = 0; b <= numBut; b++) {
+          const s = numBut === 0 ? 0 : -usableHalf + (b / numBut) * usableHalf * 2;
+          wallButtressRecords.push({ x: mx + tx * s + nx * 3.5, y: plinthTop + bodyH * 0.46, z: mz + tz * s + nz * 3.5, rotY, sy: bodyH * 0.92 });
+          if (b < numBut) {
+            const sMid = s + (usableHalf * 2) / (numBut * 2);
+            wallArrowSlitRecords.push({ x: mx + tx * sMid + nx * 3.16, y: plinthTop + bodyH * 0.56, z: mz + tz * sMid + nz * 3.16, rotY });
           }
         }
-      }
+        const corbelStep = 2.4;
+        const cCount = Math.floor((usableHalf * 2) / corbelStep);
+        for (let c = 0; c <= cCount; c++) {
+          const s = -usableHalf + c * corbelStep;
+          if (s > usableHalf + 0.05) break;
+          wallCorbelRecords.push({ x: mx + tx * s + nx * 3.45, y: topY - 2.9, z: mz + tz * s + nz * 3.45, rotY });
+          if (c < cCount) {
+            wallMachSlotRecords.push({ x: mx + tx * (s + corbelStep * 0.5) + nx * 3.22, y: topY - 2.75, z: mz + tz * (s + corbelStep * 0.5) + nz * 3.22, rotY });
+          }
+        }
+        const merlonStep = 4.6;
+        const mCount = Math.floor((usableHalf * 2) / merlonStep);
+        for (let m = 0; m <= mCount; m++) {
+          const s = mCount === 0 ? 0 : -usableHalf + (m / mCount) * usableHalf * 2;
+          wallMerlonRecords.push({ x: mx + tx * s + nx * 3.4, y: topY + 1.55, z: mz + tz * s + nz * 3.4, rotY });
+          wallCapstoneRecords.push({ x: mx + tx * s + nx * 3.4, y: topY + 2.55, z: mz + tz * s + nz * 3.4, rotY });
+        }
 
-      // Machicolation corbel brackets & dark shadow slots every ~1.35m under cornice!
-      const corbelStep = 1.35;
-      const cCount = Math.floor((usableHalf * 2) / corbelStep);
-      for (let c = 0; c <= cCount; c++) {
-        const s = -usableHalf + c * corbelStep;
-        if (s > usableHalf + 0.05) break;
-        wallCorbelRecords.push({
-          x: mx + tx * s + nx * 2.58,
-          y: topY - 2.95,
-          z: mz + tz * s + nz * 2.58,
-          rotY,
-        });
-        if (c < cCount) {
-          const sSlot = s + corbelStep * 0.5;
-          wallMachSlotRecords.push({
-            x: mx + tx * sSlot + nx * 2.38,
-            y: topY - 2.82,
-            z: mz + tz * sSlot + nz * 2.38,
-            rotY,
-          });
+        // Lush outer-wall foliage (keep SE bridge roadway, gate scaffolding & NE sandy beach clear!)
+        const gCount = Math.max(5, Math.floor((segLen - 6.0) / 14.0));
+        for (let k = 0; k <= gCount; k++) {
+          const u = gCount === 0 ? 0.5 : k / gCount;
+          const sPos = -segLen * 0.5 + 6.0 + u * (segLen - 12.0);
+          const ox = mx + tx * sPos + nx * (6.8 + (k % 2) * 3.4);
+          const oz = mz + tz * sPos + nz * (6.8 + (k % 2) * 3.4);
+          if (oz > GATE_LOCAL.lz - 12 && Math.abs(ox) < 28) continue;
+          if (ox > BEACH_LOCAL.xMin - 8 && oz > BEACH_LOCAL.zMin - 8 && oz < BEACH_LOCAL.zMax + 8) continue;
+          const wpt = cityLocalToWorld(ox, oz);
+          const oy = getTerrainHeight(wpt.x, wpt.z, seed);
+          if (oy < 0.3) continue;
+          const roll = Math.abs(Math.sin(i * 31.7 + k * 19.3));
+          if (roll < 0.52) outerTreeRecords.push({ x: ox, y: oy - 0.3, z: oz, s: 1.05 + roll * 0.78, rot: roll * 6.28 });
+          else if (roll < 0.85) outerBushRecords.push({ x: ox, y: oy + 0.65, z: oz, s: 1.0 + roll * 0.85, rot: roll * 6.28 });
+          else outerBoulderRecords.push({ x: ox, y: oy + 0.3, z: oz, s: 1.0 + roll * 1.6, rot: roll * 6.28 });
         }
       }
 
-      // Battlement merlons & projecting stone capstones every ~3.4m
-      const merlonStep = 3.4;
-      const mCount = Math.floor((usableHalf * 2) / merlonStep);
-      for (let m = 0; m <= mCount; m++) {
-        const s = mCount === 0 ? 0 : -usableHalf + (m / mCount) * usableHalf * 2;
-        wallMerlonRecords.push({
-          x: mx + tx * s + nx * 2.55,
-          y: topY + 1.48,
-          z: mz + tz * s + nz * 2.55,
-          rotY,
-        });
-        wallCapstoneRecords.push({
-          x: mx + tx * s + nx * 2.55,
-          y: topY + 2.48,
-          z: mz + tz * s + nz * 2.55,
-          rotY,
-        });
-      }
+      // Build crenellated octagonal bastion towers on all interior vertices (skip gate towers)
+      for (const v of chain) {
+        if (v.gate) continue;
+        totalTowerCount++;
+        const baseY = getWallBaseAt(v.lx, v.lz);
+        const topY = getWallTopAtZ(v.lz) + (v.windVane ? 8.2 : 5.4);
+        const deepFloor = Math.min(baseY - 10.5, -8.5);
+        const plinthTop = baseY + 4.4;
+        const r = v.tieToDrum ? 9.2 : 10.0;
+        const outerR = r + 0.85;
+        const deckY = topY - 1.25;
+        const parapetH = 1.65;
+        const parapetT = 0.85;
+        const sideCount = 8;
 
-      // Scatter lush outer-wall trees, dense bushes & mossy boulders (thickest front-left & beside gate; clear golden beach!)
-      const stepG = 7.2;
-      const gCount = Math.max(5, Math.floor((segLen - 6.0) / stepG));
-      for (let k = 0; k <= gCount; k++) {
-        const u = gCount === 0 ? 0.5 : k / gCount;
-        const sPos = -segLen * 0.5 + 4.5 + u * (segLen - 9.0) + Math.sin(i * 17.3 + k * 7.1) * 2.0;
-        const baseOut = 4.6 + Math.abs(Math.sin(i * 5.7 + k * 13.1)) * 6.4;
-        let ox = mx + tx * sPos + nx * baseOut;
-        let oz = mz + tz * sPos + nz * baseOut;
+        const tg = new THREE.Group();
+        tg.position.set(v.lx, 0, v.lz);
+        const outA = Math.atan2(v.lx, v.lz - 28);
+        tg.rotation.y = outA;
 
-        // Keep offset South Bridge roadway, scaffolding zone, East Pier, and front-right sandy beach clear!
-        if (oz > 78 && oz < 205 && Math.abs(ox - CITY_BRIDGE.x) < 16.5) continue;
-        if (ox > 60 && ox < 84 && oz > 74 && oz < 94) continue; // right-of-gate scaffolding zone
-        if (ox > 140 && ox < 262 && Math.abs(oz - CITY_EAST_PIER.z) < 7.5) continue;
-        if (ox > 130 && ox < 186 && oz > 4 && oz < 76) continue; // pale golden sandy beach strip!
+        // 1. Battered foundation plinth
+        const pH = plinthTop - deepFloor;
+        const plinthGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(r * 1.02, r * 1.2, pH, sideCount), r * 1.1, pH, UV_TILE_WALL_STONE));
+        applyVerticalAO(plinthGeo, 0.74, 0.94);
+        const pMesh = new THREE.Mesh(plinthGeo, matPlinthAO);
+        pMesh.position.y = deepFloor + pH * 0.5;
+        tg.add(pMesh);
 
-        let oy = getTerrainHeight(ox, oz, seed);
-        if (oy < 0.25) {
-          ox = mx + tx * sPos + nx * 3.8;
-          oz = mz + tz * sPos + nz * 3.8;
-          oy = getTerrainHeight(ox, oz, seed);
-          if (oy < 0.2) continue;
+        // 2. Main octagonal masonry shaft
+        const sH = topY - 2.6 - plinthTop;
+        const shaftGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(r, r * 1.02, sH, sideCount), r, sH, UV_TILE_WALL_STONE));
+        applyVerticalAO(shaftGeo, 0.80, 0.96);
+        const sMesh = new THREE.Mesh(shaftGeo, matWallStoneAO);
+        sMesh.position.y = plinthTop + sH * 0.5;
+        tg.add(sMesh);
+
+        // 3. Flared stone collar (+0.85m overhang) + recessed machicolation ring
+        const collarGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(outerR, r * 0.99, 1.45, sideCount), outerR, 1.45, UV_TILE_WALL_STONE));
+        const collar = new THREE.Mesh(collarGeo, matStoneTrim);
+        collar.position.y = topY - 1.9;
+        tg.add(collar);
+
+        // 4. Instanced-look corbel brackets around all 8 faces (16 stone corbels per tower)
+        const corbelGeo = trackGeo(new THREE.BoxGeometry(0.62, 1.35, 0.95));
+        const corbelIM = new THREE.InstancedMesh(corbelGeo, matStoneDark, sideCount * 2);
+        const cDummy = new THREE.Object3D();
+        const apothem = r * Math.cos(Math.PI / sideCount);
+        let ci = 0;
+        for (let s = 0; s < sideCount; s++) {
+          const faceA = (s + 0.5) * ((Math.PI * 2) / sideCount);
+          const fx = Math.sin(faceA);
+          const fz = Math.cos(faceA);
+          const tx = Math.cos(faceA);
+          const tz = -Math.sin(faceA);
+          for (const off of [-0.26, 0.26]) {
+            const sideLen = 2 * r * Math.sin(Math.PI / sideCount);
+            cDummy.position.set(fx * (apothem + 0.36) + tx * off * sideLen, topY - 2.95, fz * (apothem + 0.36) + tz * off * sideLen);
+            cDummy.rotation.set(0, faceA, 0);
+            cDummy.scale.set(1, 1, 1);
+            cDummy.updateMatrix();
+            corbelIM.setMatrixAt(ci++, cDummy.matrix);
+          }
+        }
+        corbelIM.instanceMatrix.needsUpdate = true;
+        tg.add(corbelIM);
+
+        // 5. Recessed plaza_stone walkway deck (-1.25m below parapet rim)
+        const deckGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(outerR - parapetT * 0.45, outerR - parapetT * 0.45, 0.45, sideCount), outerR, 0.45, UV_TILE_COBBLESTONE));
+        const deck = new THREE.Mesh(deckGeo, matCobble);
+        deck.position.y = deckY;
+        tg.add(deck);
+
+        // 6. Closed 360° octagonal parapet wall + crisp stone merlons (1.5m tall with caps)
+        const faceOuterApothem = outerR * Math.cos(Math.PI / sideCount);
+        const faceOuterWidth = 2 * outerR * Math.sin(Math.PI / sideCount) + 0.35;
+        const parapetSegGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(faceOuterWidth, parapetH, parapetT), faceOuterWidth, parapetH, parapetT, UV_TILE_WALL_STONE));
+        const merlonGeo = trackGeo(new THREE.BoxGeometry(1.78, 1.48, parapetT + 0.08));
+        const merlonCapGeo = trackGeo(new THREE.BoxGeometry(2.02, 0.28, parapetT + 0.28));
+
+        const pIM = new THREE.InstancedMesh(parapetSegGeo, matStoneTrim, sideCount);
+        const mIM = new THREE.InstancedMesh(merlonGeo, matStoneTrim, sideCount * 2);
+        const mcIM = new THREE.InstancedMesh(merlonCapGeo, matStone, sideCount * 2);
+        let mi = 0;
+        for (let s = 0; s < sideCount; s++) {
+          const faceA = (s + 0.5) * ((Math.PI * 2) / sideCount);
+          const fx = Math.sin(faceA);
+          const fz = Math.cos(faceA);
+          const tx = Math.cos(faceA);
+          const tz = -Math.sin(faceA);
+          const pr = faceOuterApothem - parapetT * 0.4;
+
+          cDummy.position.set(fx * pr, deckY + 0.2 + parapetH * 0.5, fz * pr);
+          cDummy.rotation.set(0, faceA, 0);
+          cDummy.scale.set(1, 1, 1);
+          cDummy.updateMatrix();
+          pIM.setMatrixAt(s, cDummy.matrix);
+
+          for (const sideOff of [-0.25, 0.25]) {
+            const ox = tx * sideOff * (faceOuterWidth - 0.9);
+            const oz = tz * sideOff * (faceOuterWidth - 0.9);
+            cDummy.position.set(fx * pr + ox, deckY + 0.2 + parapetH + 0.74, fz * pr + oz);
+            cDummy.rotation.set(0, faceA, 0);
+            cDummy.scale.set(1, 1, 1);
+            cDummy.updateMatrix();
+            mIM.setMatrixAt(mi, cDummy.matrix);
+
+            cDummy.position.set(fx * pr + ox, deckY + 0.2 + parapetH + 1.56, fz * pr + oz);
+            cDummy.updateMatrix();
+            mcIM.setMatrixAt(mi, cDummy.matrix);
+            mi++;
+          }
+        }
+        pIM.instanceMatrix.needsUpdate = true;
+        mIM.instanceMatrix.needsUpdate = true;
+        mcIM.instanceMatrix.needsUpdate = true;
+        tg.add(pIM, mIM, mcIM);
+        crownedTowerCount++;
+
+        // 7. Roof access stone hatch housing & dark oak door on recessed deck
+        const hatch = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(2.6, 2.3, 2.6), 2.6, 2.3, 2.6, UV_TILE_WALL_STONE)), matStoneDark);
+        hatch.position.set(v.windVane ? -2.8 : 0, deckY + 1.35, v.windVane ? -2.4 : 0);
+        tg.add(hatch);
+        const hatchRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.15, 1.35, 4)), matRoofTeal);
+        hatchRoof.rotation.y = Math.PI * 0.25;
+        hatchRoof.position.set(hatch.position.x, deckY + 3.1, hatch.position.z);
+        tg.add(hatchRoof);
+        const hatchDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.05, 1.75, 0.22)), matGateDoor);
+        hatchDoor.position.set(hatch.position.x, deckY + 1.05, hatch.position.z + 1.32);
+        tg.add(hatchDoor);
+
+        if (v.windVane) {
+          const mast = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.44, 10.6, 6)), matWoodDark);
+          mast.position.y = deckY + 5.3;
+          tg.add(mast);
+          const vaneHub = new THREE.Group();
+          vaneHub.position.y = deckY + 9.9;
+          vaneHub.add(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.28, 8.6)), matWoodDark));
+          const sailGeo = trackGeo(new THREE.PlaneGeometry(3.2, 6.4));
+          for (const dir of [-1, 1]) {
+            const sMesh2 = new THREE.Mesh(sailGeo, matSail);
+            sMesh2.position.set(dir * 0.22, -0.45, dir * 2.5);
+            sMesh2.rotation.y = Math.PI * 0.5;
+            vaneHub.add(sMesh2);
+          }
+          tg.add(vaneHub);
+          animatedWindVanes.push({ hub: vaneHub, speed: 0.44, phase: v.lx * 0.1 });
         }
 
-        // Extra thick lush canopy clusters on front-left (-X, +Z) and flanking gate!
-        const isFrontLush = oz > -20 && ox < 120;
-        const roll = Math.abs(Math.sin(i * 31.7 + k * 19.3));
-        if (roll < (isFrontLush ? 0.58 : 0.44)) {
-          outerTreeRecords.push({ x: ox, y: oy - 0.35, z: oz, s: (isFrontLush ? 1.35 : 1.05) + roll * 0.95, rot: roll * 6.28 });
-        } else if (roll < 0.84) {
-          outerBushRecords.push({ x: ox, y: oy + 0.72, z: oz, s: 1.05 + (roll - 0.4) * 1.6, rot: roll * 6.28 });
-        } else {
-          outerBoulderRecords.push({ x: ox, y: oy + 0.35, z: oz, s: 1.0 + (roll - 0.75) * 3.8, rot: roll * 6.28 });
-        }
+        // Tall vertical blue Favonius banner on outer bastion face
+        addBanner(v.lx + Math.sin(outA) * (r + 0.55), topY - 4.8, v.lz + Math.cos(outA) * (r + 0.55), outA, 1.35, false, cityRoot);
+
+        cityRoot.add(tg);
+        addCityShadow(v.lx, Math.max(0.2, baseY), v.lz, r * 1.4, r * 1.4);
       }
-    }
+    };
+
+    buildWallChain(WALL_EAST_CHAIN_LOCAL);
+    buildWallChain(WALL_WEST_CHAIN_LOCAL);
 
     // -----------------------------------------------------------------------
-    // 13 FLAT-TOPPED OCTAGONAL BASTION TOWERS at vertices 1..13 (NO cones!)
-    // -----------------------------------------------------------------------
-    for (let i = 1; i < N - 1; i++) {
-      const v = verts[i];
-      const baseY = getWallBaseAt(v.x, v.z);
-      const topY = getWallTopAtZ(v.z) + (v.windVane ? 7.8 : 5.6);
-      const deepFloor = Math.min(baseY - 8.5, -6.5);
-      const plinthTop = baseY + 4.2;
-      const r = 7.2;
-
-      const tg = new THREE.Group();
-      tg.position.set(v.x, 0, v.z);
-      const outA = Math.atan2(v.x - CITY_CENTER.x, v.z - CITY_CENTER.z);
-      tg.rotation.y = outA;
-
-      // Battered dark mossy octagonal plinth
-      const pH = plinthTop - deepFloor;
-      const plinthGeo = trackGeo(new THREE.CylinderGeometry(r * 1.02, r * 1.24, pH, 8));
-      applyVerticalAO(plinthGeo, 0.56, 0.86);
-      const plinthMesh = new THREE.Mesh(plinthGeo, matPlinthAO);
-      plinthMesh.position.y = deepFloor + pH * 0.5;
-      tg.add(plinthMesh);
-
-      // Octagonal ashlar shaft with AO darkening under crown
-      const sH = topY - 2.6 - plinthTop;
-      const shaftGeo = trackGeo(new THREE.CylinderGeometry(r, r * 1.02, sH, 8));
-      applyVerticalAO(shaftGeo, 0.72, 0.66);
-      const shaftMesh = new THREE.Mesh(shaftGeo, matWallStoneAO);
-      shaftMesh.position.y = plinthTop + sH * 0.5;
-      tg.add(shaftMesh);
-
-      // Mid-shaft horizontal stone string course ring
-      const midRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 1.06, r * 1.06, 0.8, 8)), matStoneTrim);
-      midRing.position.y = plinthTop + sH * 0.52;
-      tg.add(midRing);
-
-      // Flared overhanging machicolation stone crown!
-      const crownGeo = trackGeo(new THREE.CylinderGeometry(r * 1.16, r * 1.02, 2.2, 8));
-      const crown = new THREE.Mesh(crownGeo, matStoneTrim);
-      crown.position.y = topY - 1.5;
-      tg.add(crown);
-
-      const deck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 1.12, r * 1.12, 0.5, 8)), matCobble);
-      deck.position.y = topY - 0.3;
-      tg.add(deck);
-
-      // Arrow slits + corbels + flat battlements around all 8 octagonal faces
-      for (let f = 0; f < 8; f++) {
-        const fa = (f + 0.5) * (Math.PI / 4);
-        const fnx = Math.sin(fa);
-        const fnz = Math.cos(fa);
-        const wf = outA + fa;
-        const apothem = r * Math.cos(Math.PI / 8);
-
-        // Arrow slits on outward-facing half of tower
-        if (f <= 2 || f >= 6) {
-          wallArrowSlitRecords.push({
-            x: v.x + Math.sin(wf) * (apothem + 0.14),
-            y: plinthTop + sH * 0.74,
-            z: v.z + Math.cos(wf) * (apothem + 0.14),
-            rotY: wf,
-          });
-        }
-
-        // Corbels & shadow slots around entire octagonal crown (2 per face)
-        const cAp = (r * 1.04) * Math.cos(Math.PI / 8);
-        const txF = Math.cos(wf);
-        const tzF = -Math.sin(wf);
-        for (const off of [-1.4, 0, 1.4]) {
-          wallCorbelRecords.push({
-            x: v.x + Math.sin(wf) * cAp + txF * off,
-            y: topY - 2.95,
-            z: v.z + Math.cos(wf) * cAp + tzF * off,
-            rotY: wf,
-          });
-        }
-        for (const off of [-0.7, 0.7]) {
-          wallMachSlotRecords.push({
-            x: v.x + Math.sin(wf) * (cAp - 0.2) + txF * off,
-            y: topY - 2.82,
-            z: v.z + Math.cos(wf) * (cAp - 0.2) + tzF * off,
-            rotY: wf,
-          });
-        }
-
-        // Flat stone merlon + capstone crowning each octagonal face
-        const mAp = (r * 1.12) * Math.cos(Math.PI / 8) - 0.45;
-        wallMerlonRecords.push({
-          x: v.x + Math.sin(wf) * mAp,
-          y: topY + 0.9,
-          z: v.z + Math.cos(wf) * mAp,
-          rotY: wf,
-        });
-        wallCapstoneRecords.push({
-          x: v.x + Math.sin(wf) * mAp,
-          y: topY + 1.9,
-          z: v.z + Math.cos(wf) * mAp,
-          rotY: wf,
-        });
-        void fnx;
-        void fnz;
-      }
-
-      // Optional spinning cream wind-vane sail crowning 4 scenic bastion towers!
-      if (v.windVane) {
-        const mast = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 8.2, 6)), matWoodDark);
-        mast.position.y = topY + 4.1;
-        tg.add(mast);
-
-        const vaneHub = new THREE.Group();
-        vaneHub.position.y = topY + 7.6;
-        const armA = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.24, 7.2)), matWoodDark);
-        vaneHub.add(armA);
-        const sailGeo = trackGeo(new THREE.PlaneGeometry(2.6, 5.2));
-        for (const dir of [-1, 1]) {
-          const sMesh = new THREE.Mesh(sailGeo, matSail);
-          sMesh.position.set(dir * 0.2, -0.4, dir * 2.2);
-          sMesh.rotation.y = Math.PI * 0.5;
-          vaneHub.add(sMesh);
-        }
-        tg.add(vaneHub);
-        animatedWindVanes.push({ hub: vaneHub, speed: 0.42 + (i % 3) * 0.08, phase: i * 1.1 });
-      }
-
-      silhouetteGroup.add(tg);
-      addShadow(v.x, Math.max(0.2, baseY), v.z, r * 1.45, r * 1.45);
-    }
-
-    // -----------------------------------------------------------------------
-    // OFFSET FRONT-RIGHT MAIN GATEHOUSE — 2 SQUARE TOWERS + SCAFFOLDING!
+    // MAIN SE GATEHOUSE — Twin Square Towers, Lit Arch Portal, Crimson Banners & Scaffolding
     // -----------------------------------------------------------------------
     {
-      const gx = CITY_GATE_CENTER.x;
-      const gateZ = CITY_GATE_CENTER.z;
-      const t1Y = CITY_TIER_Y.tier1;
-      const gateTowerTopY = getWallTopAtZ(gateZ) + 8.8; // ~28m commanding flat Mondstadt towers!
-      const deepFloor = -7.5;
+      const gx = GATE_LOCAL.lx;
+      const gz = GATE_LOCAL.lz;
+      const t1Y = CITY_TIERS.tier1;
+      const wallTopY = getWallTopAtZ(gz);
+      const towerTopY = wallTopY + 9.2;
+      const deepFloor = -8.5;
 
       for (const side of [-1, 1]) {
-        const tx = gx + side * CITY_GATE_HALF_SPAN;
-        const tw = 12.6;
-        const td = 12.6;
+        totalTowerCount++;
+        const tx = gx + side * GATE_LOCAL.halfSpan;
+        const tw = 14.2;
+        const td = 14.2;
+        const outerW = tw + 1.8;
+        const outerD = td + 1.8;
+        const deckY = towerTopY - 1.3;
+        const parapetH = 1.65;
+        const parapetT = 0.9;
         const tg = new THREE.Group();
-        tg.position.set(tx, 0, gateZ);
+        tg.position.set(tx, 0, gz);
 
-        const pH = t1Y + 4.2 - deepFloor;
-        const pGeo = trackGeo(createBatteredPrismGeometry(tw, td * 0.5 + 1.1, td * 0.5 + 1.5, td * 0.5, td * 0.5, pH, 9.0, 8.0, 0.55, 0.86));
+        const pH = t1Y + 4.4 - deepFloor;
+        const pGeo = trackGeo(createBatteredPrismGeometry(tw, td * 0.5 + 1.2, td * 0.5 + 1.6, td * 0.5, td * 0.5, pH, UV_TILE_WALL_STONE, UV_TILE_WALL_STONE, 0.76, 0.94));
         const pMesh = new THREE.Mesh(pGeo, matPlinthAO);
         pMesh.position.y = deepFloor;
         tg.add(pMesh);
 
-        const sH = gateTowerTopY - 3.0 - (t1Y + 4.2);
-        const sGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tw, sH, td), tw, sH, td, 8.5));
-        applyVerticalAO(sGeo, 0.70, 0.62);
+        const sH = towerTopY - 2.6 - (t1Y + 4.4);
+        const sGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tw, sH, td), tw, sH, td, UV_TILE_WALL_STONE));
+        applyVerticalAO(sGeo, 0.80, 0.96);
         const sMesh = new THREE.Mesh(sGeo, matWallStoneAO);
-        sMesh.position.y = t1Y + 4.2 + sH * 0.5;
+        sMesh.position.y = t1Y + 4.4 + sH * 0.5;
         tg.add(sMesh);
 
-        const sc1 = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tw + 0.9, 0.9, td + 0.9), tw, 0.9, td, 8.0)), matStoneTrim);
-        sc1.position.y = t1Y + 4.2 + sH * 0.45;
-        tg.add(sc1);
-
-        const crown = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tw + 2.3, 2.2, td + 2.3), tw + 2.3, 2.2, td + 2.3, 8.0)), matStoneTrim);
-        crown.position.y = gateTowerTopY - 1.9;
+        // Flared stone collar (+0.9m overhang)
+        const crown = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(outerW, 1.45, outerD), outerW, 1.45, outerD, UV_TILE_WALL_STONE)), matStoneTrim);
+        crown.position.y = towerTopY - 1.9;
         tg.add(crown);
 
-        const capDeck = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tw + 1.8, 0.6, td + 1.8), tw + 1.8, 0.6, td + 1.8, 7.0)), matCobble);
-        capDeck.position.y = gateTowerTopY - 0.5;
+        // Corbel brackets on all 4 faces (4 × 4 = 16 corbels)
+        const gCorbGeo = trackGeo(new THREE.BoxGeometry(0.68, 1.35, 1.0));
+        const gCorbIM = new THREE.InstancedMesh(gCorbGeo, matStoneDark, 16);
+        const gd = new THREE.Object3D();
+        let gci = 0;
+        for (let f = 0; f < 4; f++) {
+          const rot = f * Math.PI * 0.5;
+          const fx = Math.sin(rot);
+          const fz = Math.cos(rot);
+          const txDir = Math.cos(rot);
+          const tzDir = -Math.sin(rot);
+          for (const off of [-4.8, -1.6, 1.6, 4.8]) {
+            gd.position.set(fx * (tw * 0.5 + 0.44) + txDir * off, towerTopY - 2.95, fz * (td * 0.5 + 0.44) + tzDir * off);
+            gd.rotation.set(0, rot, 0);
+            gd.scale.set(1, 1, 1);
+            gd.updateMatrix();
+            gCorbIM.setMatrixAt(gci++, gd.matrix);
+          }
+        }
+        gCorbIM.instanceMatrix.needsUpdate = true;
+        tg.add(gCorbIM);
+
+        // Recessed plaza_stone walkway deck (-1.3m)
+        const capDeck = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(outerW - parapetT, 0.45, outerD - parapetT), outerW, 0.45, outerD, UV_TILE_COBBLESTONE)), matCobble);
+        capDeck.position.y = deckY;
         tg.add(capDeck);
 
-        for (const ox of [-2.9, 2.9]) {
-          wallArrowSlitRecords.push({ x: tx + ox, y: t1Y + 4.2 + sH * 0.73, z: gateZ + td * 0.5 + 0.14, rotY: 0 });
-        }
+        // Closed 4-wall parapet & crenellated merlons (4 per side = 16 total w/ crisp caps!)
+        const pWallGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(outerW, parapetH, parapetT), outerW, parapetH, parapetT, UV_TILE_WALL_STONE));
+        const mGeo = trackGeo(new THREE.BoxGeometry(1.95, 1.5, parapetT + 0.1));
+        const mcGeo = trackGeo(new THREE.BoxGeometry(2.2, 0.28, parapetT + 0.3));
+        const gMerlonIM = new THREE.InstancedMesh(mGeo, matStoneTrim, 16);
+        const gCapIM = new THREE.InstancedMesh(mcGeo, matStone, 16);
+        let gmi = 0;
+        for (let f = 0; f < 4; f++) {
+          const rot = f * Math.PI * 0.5;
+          const fx = Math.sin(rot);
+          const fz = Math.cos(rot);
+          const txDir = Math.cos(rot);
+          const tzDir = -Math.sin(rot);
+          const dist = outerW * 0.5 - parapetT * 0.5;
 
-        const halfC = tw * 0.5 + 0.35;
-        const halfM = tw * 0.5 + 0.55;
-        const sidesDir = [
-          { nx: 0, nz: 1, tx: 1, tz: 0, ry: 0 },
-          { nx: 0, nz: -1, tx: -1, tz: 0, ry: Math.PI },
-          { nx: 1, nz: 0, tx: 0, tz: -1, ry: Math.PI * 0.5 },
-          { nx: -1, nz: 0, tx: 0, tz: 1, ry: -Math.PI * 0.5 },
-        ];
-        for (const sd of sidesDir) {
-          for (let s = -5.0; s <= 5.05; s += 1.66) {
-            wallCorbelRecords.push({ x: tx + sd.nx * halfC + sd.tx * s, y: gateTowerTopY - 3.35, z: gateZ + sd.nz * halfC + sd.tz * s, rotY: sd.ry });
-            if (s < 4.5) {
-              wallMachSlotRecords.push({ x: tx + sd.nx * (halfC - 0.18) + sd.tx * (s + 0.83), y: gateTowerTopY - 3.22, z: gateZ + sd.nz * (halfC - 0.18) + sd.tz * (s + 0.83), rotY: sd.ry });
-            }
+          const pw = new THREE.Mesh(pWallGeo, matStoneTrim);
+          pw.position.set(fx * dist, deckY + 0.2 + parapetH * 0.5, fz * dist);
+          pw.rotation.y = rot;
+          tg.add(pw);
+
+          for (const off of [-5.8, -1.95, 1.95, 5.8]) {
+            gd.position.set(fx * dist + txDir * off, deckY + 0.2 + parapetH + 0.75, fz * dist + tzDir * off);
+            gd.rotation.set(0, rot, 0);
+            gd.scale.set(1, 1, 1);
+            gd.updateMatrix();
+            gMerlonIM.setMatrixAt(gmi, gd.matrix);
+
+            gd.position.set(fx * dist + txDir * off, deckY + 0.2 + parapetH + 1.58, fz * dist + tzDir * off);
+            gd.updateMatrix();
+            gCapIM.setMatrixAt(gmi, gd.matrix);
+            gmi++;
           }
-          for (const sm of [-4.9, -1.65, 1.65, 4.9]) {
-            wallMerlonRecords.push({ x: tx + sd.nx * halfM + sd.tx * sm, y: gateTowerTopY + 0.65, z: gateZ + sd.nz * halfM + sd.tz * sm, rotY: sd.ry });
-            wallCapstoneRecords.push({ x: tx + sd.nx * halfM + sd.tx * sm, y: gateTowerTopY + 1.65, z: gateZ + sd.nz * halfM + sd.tz * sm, rotY: sd.ry });
-          }
         }
+        gMerlonIM.instanceMatrix.needsUpdate = true;
+        gCapIM.instanceMatrix.needsUpdate = true;
+        tg.add(gMerlonIM, gCapIM);
+        crownedTowerCount++;
 
-        // Royal crimson & gold vertical banner hanging down front face (+0.42m offset)
-        addBanner(tx, gateTowerTopY - 4.2, gateZ + td * 0.5 + 0.42, 0, 2.08, true);
+        // Stairwell hatch housing on gate tower top
+        const gHatch = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(3.2, 2.5, 3.2), 3.2, 2.5, 3.2, UV_TILE_WALL_STONE)), matStoneDark);
+        gHatch.position.set(-side * 2.2, deckY + 1.45, -2.2);
+        tg.add(gHatch);
+        const gHatchRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.65, 1.65, 4)), matRoofTeal);
+        gHatchRoof.rotation.y = Math.PI * 0.25;
+        gHatchRoof.position.set(-side * 2.2, deckY + 3.45, -2.2);
+        tg.add(gHatchRoof);
 
-        silhouetteGroup.add(tg);
-        addShadow(tx, t1Y, gateZ, 8.8, 8.8);
+        // High-contrast crimson-gold vertical gate banners
+        addBanner(tx, towerTopY - 3.9, gz + td * 0.5 + 0.65, 0, 2.25, true, cityRoot);
+        cityRoot.add(tg);
+        addCityShadow(tx, t1Y, gz, 9.8, 9.8);
       }
 
-      // Central Recessed Double-Arch Gatehouse Bridging Between Both Square Towers!
+      // Gate arch span bridging both square towers (TRUE OPEN-THROUGH VAULTED TUNNEL!)
+      const spanW = GATE_LOCAL.halfSpan * 2 - 6.6; // embeds 3.5m deep into both flanking towers!
       const archBlock = new THREE.Group();
-      archBlock.position.set(gx, 0, gateZ);
-      const spanW = CITY_GATE_HALF_SPAN * 2 - 12.6 + 0.6;
-      const wallTopY = getWallTopAtZ(gateZ);
-      const archClearH = 10.6;
-
-      const upperH = wallTopY - 1.5 - (t1Y + archClearH - 1.0);
-      const upperBlock = new THREE.Mesh(
-        trackGeo(scaleBoxUVs(new THREE.BoxGeometry(spanW, upperH + 1.5, 9.6), spanW, upperH, 9.6, 8.5)),
-        matWallStoneAO
-      );
-      applyVerticalAO(upperBlock.geometry, 0.72, 0.88);
-      upperBlock.position.set(0, t1Y + archClearH + upperH * 0.5 - 0.5, 0);
+      archBlock.position.set(gx, 0, gz);
+      const tunnelW = 8.6;
+      const tunnelH = 8.6;
+      const tunnelD = 11.4;
+      const upperH = Math.max(4.0, wallTopY - 0.8 - (t1Y + tunnelH));
+      const upperGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(spanW, upperH + 2.0, tunnelD), spanW, upperH + 2.0, tunnelD, UV_TILE_WALL_STONE));
+      ensureWallAO(upperGeo, 0.82, 0.98);
+      const upperBlock = new THREE.Mesh(upperGeo, matWallStoneAO);
+      upperBlock.position.set(0, t1Y + tunnelH + 1.0 + upperH * 0.5, 0);
       archBlock.add(upperBlock);
 
-      const gCornice = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(spanW + 0.4, 1.0, 10.8), spanW, 1.0, 10.8, 8.0)), matStoneTrim);
-      gCornice.position.set(0, wallTopY - 1.9, 0.45);
-      archBlock.add(gCornice);
-
-      const gWalk = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(spanW + 0.4, 0.8, 10.4), spanW, 0.8, 10.4, 7.0)), matCobble);
-      gWalk.position.set(0, wallTopY - 1.05, 0.25);
-      archBlock.add(gWalk);
-
-      const archR = 5.4;
-      const archCenterY = t1Y + 5.2;
-      const voussoirCount = 9;
-      for (const [layerR, layerZ, layerMat] of [[archR + 1.25, 4.45, matStoneTrim], [archR + 0.5, 3.65, matStoneDark]]) {
-        const vGeo = trackGeo(new THREE.BoxGeometry(2.15, 1.55, 1.8));
-        for (let k = 0; k < voussoirCount; k++) {
-          const a = (k / (voussoirCount - 1)) * Math.PI;
-          const vm = new THREE.Mesh(vGeo, layerMat);
-          vm.position.set(Math.cos(a) * layerR, archCenterY + Math.sin(a) * layerR, layerZ);
-          vm.rotation.z = a - Math.PI * 0.5;
-          archBlock.add(vm);
-        }
-      }
-      for (const sx of [-1, 1]) {
-        const outerJamb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 6.2, 9.8)), matStoneTrim);
-        outerJamb.position.set(sx * (archR + 1.15), t1Y + 2.8, 0.0);
-        archBlock.add(outerJamb);
-      }
-      const archRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(spanW - 0.6, 1.4, 9.2)), matTunnelDark);
-      archRoof.position.set(0, t1Y + archClearH - 0.2, -0.2);
-      archBlock.add(archRoof);
-
-      const barGeo = trackGeo(new THREE.BoxGeometry(0.28, 3.2, 0.28));
-      for (let bx = -4.2; bx <= 4.21; bx += 1.4) {
-        const bar = new THREE.Mesh(barGeo, matIron);
-        bar.position.set(bx, t1Y + 8.6, 3.55);
-        archBlock.add(bar);
-      }
-      for (const by of [7.5, 8.8]) {
-        const cross = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.6, 0.26, 0.3)), matIron);
-        cross.position.set(0, t1Y + by, 3.55);
-        archBlock.add(cross);
-      }
-
-      const doorGeo = trackGeo(new THREE.BoxGeometry(4.6, 8.4, 0.65));
+      // Solid masonry side piers flanking the open tunnel (embedded deep into flanking towers -> ZERO side gaps!)
+      const pierW = (spanW - tunnelW) * 0.5;
       for (const side of [-1, 1]) {
-        const dPivot = new THREE.Group();
-        dPivot.position.set(side * (archR - 0.25), t1Y + 4.1, 1.8);
-        dPivot.rotation.y = side * -1.18;
-        const dMesh = new THREE.Mesh(doorGeo, matWoodDark);
-        dMesh.position.set(-side * 2.25, 0, 0);
-        dPivot.add(dMesh);
-        for (const hy of [-2.2, 0.0, 2.2]) {
-          const strap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.2, 0.32, 0.78)), matIron);
-          strap.position.set(-side * 2.25, hy, 0);
-          dPivot.add(strap);
-        }
-        archBlock.add(dPivot);
+        const pierGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(pierW, tunnelH + 1.0, tunnelD), pierW, tunnelH + 1.0, tunnelD, UV_TILE_WALL_STONE));
+        ensureWallAO(pierGeo, 0.78, 0.96);
+        const pier = new THREE.Mesh(pierGeo, matWallStoneAO);
+        pier.position.set(side * (tunnelW * 0.5 + pierW * 0.5), t1Y + (tunnelH + 1.0) * 0.5, 0);
+        archBlock.add(pier);
+
+        // Inner carved stone jamb molding
+        const jamb = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(1.4, tunnelH, tunnelD + 0.8), 1.4, tunnelH, tunnelD + 0.8, UV_TILE_WALL_STONE)), matStoneTrim);
+        jamb.position.set(side * (tunnelW * 0.5 + 0.5), t1Y + tunnelH * 0.5, 0);
+        archBlock.add(jamb);
       }
 
-      const emblemBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 3.1, 0.45)), matStoneDark);
-      emblemBack.position.set(0, wallTopY - 0.85, 5.78);
-      archBlock.add(emblemBack);
-      const shield = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.55, 0)), matGoldTrim);
-      shield.scale.set(0.92, 1.18, 0.34);
-      shield.position.set(0, wallTopY - 0.85, 6.12);
-      archBlock.add(shield);
-      const shieldInner = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.02, 0)), matStoneTrim);
-      shieldInner.scale.set(0.92, 1.18, 0.42);
-      shieldInner.position.set(0, wallTopY - 0.85, 6.32);
-      archBlock.add(shieldInner);
+      // Vaulted stone lintel crown + flush road_main tunnel pavement (ZERO blocking wall slab!)
+      const lintel = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tunnelW + 4.4, 2.0, tunnelD + 1.0), tunnelW + 4.4, 2.0, tunnelD + 1.0, UV_TILE_WALL_STONE)), matStoneTrim);
+      lintel.position.set(0, t1Y + tunnelH + 0.6, 0);
+      archBlock.add(lintel);
 
-      for (let s = -5.6; s <= 5.65; s += 1.4) {
-        wallCorbelRecords.push({ x: gx + s, y: wallTopY - 2.75, z: gateZ + 5.1, rotY: 0 });
-        if (s < 5.0) wallMachSlotRecords.push({ x: gx + s + 0.7, y: wallTopY - 2.62, z: gateZ + 4.92, rotY: 0 });
-      }
-      for (const sm of [-4.6, -1.55, 1.55, 4.6]) {
-        wallMerlonRecords.push({ x: gx + sm, y: wallTopY + 0.55, z: gateZ + 4.85, rotY: 0 });
-        wallCapstoneRecords.push({ x: gx + sm, y: wallTopY + 1.55, z: gateZ + 4.85, rotY: 0 });
-      }
-      silhouetteGroup.add(archBlock);
+      const tunnelFloor = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tunnelW + 0.4, 0.16, tunnelD + 2.4), tunnelW + 0.4, 0.16, tunnelD + 2.4, UV_TILE_COBBLESTONE)), matRoadMain);
+      tunnelFloor.position.set(0, t1Y + 0.02, 0);
+      archBlock.add(tunnelFloor);
 
-      // Multi-story Medieval Wooden Scaffolding grounded flush on lush grass right of Main Gate!
-      const scAnchorX = gx + 15.2;
-      const scAnchorZ = gateZ - 0.8;
-      const scAng = Math.atan2(72 - 86, 116 - 58.6);
-      const scDirX = Math.cos(scAng);
-      const scDirZ = Math.sin(scAng);
-      const scOutX = -scDirZ;
-      const scOutZ = scDirX;
+      // Raised alphaTest iron portcullis grate hanging under top lintel (leaves lower 6.2m wide open!)
+      const portcullis = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(tunnelW + 0.2, 3.0)), matPortcullis);
+      portcullis.position.set(0, t1Y + tunnelH - 1.45, tunnelD * 0.5 - 0.8);
+      archBlock.add(portcullis);
+
+      // Two heavy oak doors swung OPEN flat against the inner tunnel side walls!
+      const doorLeafGeo = trackGeo(new THREE.BoxGeometry(0.45, tunnelH - 0.6, 4.4));
+      for (const side of [-1, 1]) {
+        const leaf = new THREE.Mesh(doorLeafGeo, matGateDoor);
+        leaf.position.set(side * (tunnelW * 0.5 - 0.28), t1Y + (tunnelH - 0.6) * 0.5, 1.4);
+        archBlock.add(leaf);
+      }
+
+      const crest = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.75, 0)), matGoldTrim);
+      crest.scale.set(0.9, 1.15, 0.35);
+      crest.position.set(0, wallTopY - 0.6, tunnelD * 0.5 + 0.45);
+      archBlock.add(crest);
+      cityRoot.add(archBlock);
+
+      // Multi-story wooden scaffolding flanking right side of Main Gate
       for (let col = 0; col <= 3; col++) {
-        const bx = scAnchorX + scDirX * (col * 4.2);
-        const bz = scAnchorZ + scDirZ * (col * 4.2);
-        const gY = Math.max(2.6, getTerrainHeight(bx + scOutX * 2.2, bz + scOutZ * 2.2, seed));
-        for (const out of [0.5, 3.6]) {
-          scaffoldPoleRecords.push({
-            x: bx + scOutX * out,
-            y: gY + 5.2,
-            z: bz + scOutZ * out,
-            h: 12.6,
-          });
+        const bx = gx + 20.5 + col * 4.2;
+        const bz = gz + 6.2 - col * 1.1;
+        const wpt = cityLocalToWorld(bx, bz);
+        const gY = Math.max(2.4, getTerrainHeight(wpt.x, wpt.z, seed));
+        for (const out of [0.6, 3.8]) {
+          scaffoldPoleRecords.push({ x: bx, y: gY + 5.6, z: bz + out, h: 13.6 });
         }
         if (col < 3) {
-          for (const tierH of [3.6, 7.4, 10.6]) {
-            scaffoldDeckRecords.push({
-              x: bx + scDirX * 2.1 + scOutX * 2.05,
-              y: gY + tierH,
-              z: bz + scDirZ * 2.1 + scOutZ * 2.05,
-              rotY: -scAng,
-              sx: 4.5,
-              sz: 3.5,
-            });
+          for (const th of [3.6, 7.2, 10.8]) {
+            scaffoldDeckRecords.push({ x: bx + 2.1, y: gY + th, z: bz + 2.2, rotY: 0.22, sx: 4.6, sz: 3.6 });
           }
         }
       }
     }
     void CITY_WALL_RADIUS;
+    void CITY_CENTER;
+    void CITY_TIER_Y;
   }
 
   // =========================================================================
-  // 3. TIER 1 — DENSE ASYMMETRIC LOWER TOWN, CHAPEL & RETAINING WALL (y = 4.5m)
+  // 3. CITY GROUND & INTERIOR (MULTI-LAYER DECKS, 4 PARKS, 6 STAIRS, PLANTERS, AO)
+  // =========================================================================
+  const cityGround = createCityGround(textures);
+  cityRoot.add(cityGround.group);
+
+  const cityInterior = createCityInterior(textures, {
+    groundLampCandidates: cityGround.lampCurbCandidates,
+    stairLampPositions: cityGround.stairLampPositions,
+    groundAORecords: cityGround.aoRectRecords,
+  });
+  cityRoot.add(cityInterior.group);
+
+  // =========================================================================
+  // 4. TIER 2 LANDMARKS — 3 WINDMILLS ON 0.45m STONE PADS & U-SHAPED KNIGHTS HQ
   // =========================================================================
   {
-    const t1Y = CITY_TIER_Y.tier1;
+    const t2Y = CITY_TIERS.tier2;
 
-    // Clipped cobblestone floor strictly inside CITY_WALL_VERTICES (zero overflow onto grass!)
-    const plazaShape = new THREE.Shape();
-    CITY_WALL_VERTICES.forEach((v, idx) => {
-      const lx = v.x * 0.992;
-      const lz = CITY_CENTER.z + (v.z - CITY_CENTER.z) * 0.992;
-      if (idx === 0) plazaShape.moveTo(lx, -lz);
-      else plazaShape.lineTo(lx, -lz);
-    });
-    plazaShape.closePath();
-
-    const plazaGeo = trackGeo(new THREE.ShapeGeometry(plazaShape));
-    plazaGeo.rotateX(-Math.PI * 0.5);
-    const pPos = plazaGeo.attributes.position;
-    const pUv = plazaGeo.attributes.uv;
-    for (let i = 0; i < pPos.count; i++) {
-      pUv.setXY(i, pPos.getX(i) / 310.0 + 0.5, pPos.getZ(i) / 310.0 + 0.5);
+    for (const wm of WINDMILLS_LOCAL) {
+      const padR = wm.padR || 12.5;
+      const padGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(padR, padR + 0.4, 0.45, 20), padR, 0.45, UV_TILE_WALL_STONE));
+      const pad = new THREE.Mesh(padGeo, matStoneTrim);
+      pad.position.set(wm.lx, t2Y + 0.225, wm.lz);
+      cityRoot.add(pad);
+      addWindmill(wm.lx, wm.lz, wm.rotY, wm.scale, wm.phase, t2Y + 0.45, wm.blades || 6, cityRoot);
     }
-    pUv.needsUpdate = true;
-    const plaza = new THREE.Mesh(plazaGeo, matCobblePlaza);
-    plaza.position.y = t1Y + 0.14;
-    silhouetteGroup.add(plaza);
 
-    // Fountain & Market Square inside Main Gate axis (x=36, z=44)
-    const fx = 36;
-    const fz = 44;
-    const fGroup = new THREE.Group();
-    fGroup.position.set(fx, t1Y, fz);
-    const rim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(8.6, 9.2, 1.6, 12)), matStone);
-    rim.position.y = 0.8;
-    fGroup.add(rim);
-    const water = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(7.3, 7.3, 0.35, 12)), matFountainWater);
-    water.position.y = 1.45;
-    fGroup.add(water);
-    const spire = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.4, 2.2, 5.8, 8)), matStoneDark);
-    spire.position.y = 3.2;
-    fGroup.add(spire);
-    const orb = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.95, 0)), matGoldTrim);
-    orb.position.y = 6.8;
-    fGroup.add(orb);
-    silhouetteGroup.add(fGroup);
-    addShadow(fx, t1Y, fz, 10.5, 10.5);
+    // GRAND U-SHAPED KNIGHTS OF FAVONIUS HQ COMPLEX (Keep ~30m + sealed wings + recessed arched windows + ~46m belltower)
+    const hq = new THREE.Group();
+    hq.position.set(KNIGHTS_HQ_LOCAL.lx, t2Y, KNIGHTS_HQ_LOCAL.lz);
+    hq.rotation.y = KNIGHTS_HQ_LOCAL.rotY;
 
-    // Front-Left Twin-Gable Stone Chapel / Annex Cluster (-102, 22) with teal-slate roofs!
-    {
-      const ch = new THREE.Group();
-      ch.position.set(-100, t1Y, 22);
-      ch.rotation.y = 0.25;
-      for (const ox of [-9.0, 4.5]) {
-        const hall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.5, 11.2, 17.5)), matStone);
-        hall.position.set(ox, 5.4, 0);
-        ch.add(hall);
-        const roof = new THREE.Mesh(trackGeo(createGabledRoofGeometry(12.2, 18.2, 6.2, 0.8)), matRoofTeal);
-        roof.position.set(ox, 11.0, 0);
-        ch.add(roof);
+    const kW = KNIGHTS_HQ_LOCAL.keepW;
+    const kD = KNIGHTS_HQ_LOCAL.keepD;
+    const kH = 30.0;
+    const keepGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(kW, kH + 2.0, kD), kW, kH + 2.0, kD, UV_TILE_WALL_STONE));
+    ensureWallAO(keepGeo, 0.80, 0.98);
+    const keep = new THREE.Mesh(keepGeo, matWallStoneAO);
+    keep.position.set(0, kH * 0.5 - 1.0, -8.0);
+    hq.add(keep);
+
+    // Subtle recessed dark-slate hipped roof atop Keep inside crenellations
+    const keepRoof = new THREE.Mesh(trackGeo(createGabledRoofGeometry(kW - 1.2, kD - 1.2, 5.2, 0.45)), matRoofTeal);
+    keepRoof.position.set(0, kH + 0.8, -8.0);
+    hq.add(keepRoof);
+
+    // Keep pilasters, horizontal string courses & crenellations
+    const pilGeo = trackGeo(new THREE.BoxGeometry(1.5, kH + 0.5, 1.5));
+    for (const px of [-kW * 0.5 + 0.65, -8.8, 8.8, kW * 0.5 - 0.65]) {
+      const pil = new THREE.Mesh(pilGeo, matStoneTrim);
+      pil.position.set(px, kH * 0.5, -8.0 + kD * 0.5 + 0.32);
+      hq.add(pil);
+      const pilBack = new THREE.Mesh(pilGeo, matStoneTrim);
+      pilBack.position.set(px, kH * 0.5, -8.0 - kD * 0.5 - 0.32);
+      hq.add(pilBack);
+    }
+    for (const sy of [9.5, 18.2, 26.8]) {
+      const belt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(kW + 1.0, 0.65, kD + 1.0)), matStoneTrim);
+      belt.position.set(0, sy, -8.0);
+      hq.add(belt);
+    }
+    const keepCornice = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(kW + 2.0, 1.4, kD + 2.0), kW + 2.0, 1.4, kD + 2.0, UV_TILE_WALL_STONE)), matStoneTrim);
+    keepCornice.position.set(0, kH + 0.7, -8.0);
+    hq.add(keepCornice);
+    const merGeo = trackGeo(new THREE.BoxGeometry(2.0, 1.6, 1.1));
+    for (let mx = -kW * 0.5 + 1.5; mx <= kW * 0.5 - 1.5; mx += 4.2) {
+      for (const sz of [-1, 1]) {
+        const m = new THREE.Mesh(merGeo, matStoneTrim);
+        m.position.set(mx, kH + 2.0, -8.0 + sz * (kD * 0.5 + 0.35));
+        hq.add(m);
       }
-      const cSpire = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.6, 18.0, 4.6)), matStoneDark);
-      cSpire.position.set(-14.2, 9.0, -7.0);
-      ch.add(cSpire);
-      const cCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.4, 8.8, 4)), matRoofTeal);
-      cCap.rotation.y = Math.PI * 0.25;
-      cCap.position.set(-14.2, 22.0, -7.0);
-      ch.add(cCap);
-      silhouetteGroup.add(ch);
-      addShadow(-100, t1Y, 22, 18, 14);
+    }
+    for (let mz = -8.0 - kD * 0.5 + 1.8; mz <= -8.0 + kD * 0.5 - 1.8; mz += 4.1) {
+      for (const sx of [-1, 1]) {
+        const ms = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 1.6, 2.0)), matStoneTrim);
+        ms.position.set(sx * (kW * 0.5 + 0.35), kH + 2.0, mz);
+        hq.add(ms);
+      }
     }
 
-    // Tavern (Quán Rượu "Gió Đêm") on West Market Alley
-    addTudorHouse(12, 34, 0.8, { w: 14.0, d: 9.8, h: 6.2, roof: 'terracotta', twoStory: true, dormer: true, lit: true, smoke: true, yBase: t1Y });
-    addOutdoorTable(zoneCity, 24, t1Y, 40, 0.2);
-    addOutdoorTable(zoneCity, 22, t1Y, 47, -0.3);
+    // 2 Forward U-Shaped Wings embedded 3.5m into keep front (ZERO corner seams!)
+    const wW = KNIGHTS_HQ_LOCAL.wingW;
+    const wD = KNIGHTS_HQ_LOCAL.wingD + 4.0;
+    const wH = 19.0;
+    for (const side of [-1, 1]) {
+      const wx = side * (kW * 0.5 - wW * 0.5 + 0.15);
+      const wz = 9.0;
+      const wingGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(wW, wH + 1.5, wD), wW, wH + 1.5, wD, UV_TILE_WALL_STONE));
+      ensureWallAO(wingGeo, 0.82, 0.98);
+      const wing = new THREE.Mesh(wingGeo, matWallStoneAO);
+      wing.position.set(wx, wH * 0.5 - 0.75, wz);
+      hq.add(wing);
 
-    // 28 Tightly-Clustered Tudor Houses along curving lower-town alleys (ivy + dormers + red/teal roofs!)
-    const tier1Houses = [
-      // Dense front-center cluster visible straight over the sweeping south curtain wall
-      { x: -64, z: 62, rot: 0.18, w: 9.8, d: 7.4, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true, smoke: true },
-      { x: -48, z: 66, rot: -0.05, w: 9.2, d: 7.2, roof: 'terracotta', twoStory: true, dormer: true, lit: true },
-      { x: -34, z: 64, rot: 0.12, w: 8.8, d: 6.8, roof: 'terracotta', dormer: true, ivy: true, lit: false },
-      { x: -16, z: 70, rot: -0.18, w: 9.4, d: 7.2, roof: 'terracotta', twoStory: true, dormer: true, lit: true },
-      { x: -2, z: 68, rot: 0.08, w: 9.0, d: 7.0, roof: 'terracotta', dormer: true, ivy: true, lit: true, smoke: true },
-      { x: 10, z: 54, rot: -0.22, w: 8.6, d: 6.8, roof: 'terracotta', twoStory: true, lit: true },
-      // Mid-left lower alley cluster hugging chapel & staircase
-      { x: -68, z: 42, rot: 1.4, w: 9.0, d: 7.0, roof: 'terracotta', twoStory: true, ivy: true, dormer: true, lit: true },
-      { x: -50, z: 42, rot: 0.25, w: 9.2, d: 7.0, roof: 'terracotta', dormer: true, lit: true },
-      { x: -30, z: 46, rot: -0.3, w: 8.8, d: 6.8, roof: 'terracotta', ivy: true, twoStory: true, lit: false },
-      { x: -12, z: 48, rot: 0.45, w: 8.6, d: 6.8, roof: 'teal', dormer: true, lit: true },
-      { x: -46, z: 22, rot: 0.05, w: 10.2, d: 7.4, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true, smoke: true },
-      { x: -28, z: 24, rot: 1.15, w: 9.2, d: 7.0, roof: 'terracotta', dormer: true, lit: true },
-      { x: -10, z: 22, rot: -0.2, w: 9.0, d: 6.8, roof: 'terracotta', twoStory: true, ivy: true, lit: true },
-      // Front-right dense cluster right inside the Main Gatehouse
-      { x: 74, z: 58, rot: -0.38, w: 9.6, d: 7.2, roof: 'terracotta', twoStory: true, dormer: true, lit: true, smoke: true },
-      { x: 94, z: 52, rot: -0.62, w: 9.2, d: 7.0, roof: 'terracotta', dormer: true, ivy: true, lit: true },
-      { x: 112, z: 36, rot: -1.1, w: 9.0, d: 6.8, roof: 'teal', twoStory: true, lit: false },
-      { x: 64, z: 38, rot: -0.15, w: 9.4, d: 7.2, roof: 'terracotta', twoStory: true, dormer: true, lit: true },
-      { x: 84, z: 34, rot: 0.2, w: 9.2, d: 7.0, roof: 'terracotta', dormer: true, ivy: true, lit: true },
-      { x: 104, z: 16, rot: -0.95, w: 8.8, d: 6.8, roof: 'terracotta', twoStory: true, lit: true },
-      { x: 62, z: 16, rot: 0.35, w: 9.2, d: 7.2, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true },
-      { x: 82, z: 10, rot: -0.3, w: 9.6, d: 7.4, roof: 'terracotta', twoStory: true, dormer: true, lit: true, smoke: true },
-      { x: 118, z: -2, rot: -1.35, w: 8.8, d: 6.8, roof: 'teal', lit: true },
-      { x: 98, z: -8, rot: -0.45, w: 9.4, d: 7.2, roof: 'terracotta', twoStory: true, dormer: true, lit: true },
-      { x: 74, z: -8, rot: 0.1, w: 9.8, d: 7.4, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true },
-      { x: 46, z: 4, rot: -0.12, w: 9.2, d: 7.0, roof: 'terracotta', twoStory: true, dormer: true, lit: true },
-      { x: 24, z: 4, rot: 0.25, w: 8.8, d: 6.8, roof: 'terracotta', dormer: true, lit: true },
-      { x: 4, z: -2, rot: -0.1, w: 9.0, d: 7.0, roof: 'teal', twoStory: true, lit: false },
-      { x: 124, z: -28, rot: -1.4, w: 8.6, d: 6.8, roof: 'terracotta', dormer: true, lit: true },
-    ];
-    for (const h of tier1Houses) {
-      addTudorHouse(h.x, h.z, h.rot, { ...h, yBase: t1Y });
+      const wingCornice = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(wW + 0.8, 0.85, wD + 0.8), wW + 0.8, 0.85, wD + 0.8, UV_TILE_WALL_STONE)), matStoneTrim);
+      wingCornice.position.set(wx, wH + 0.15, wz);
+      hq.add(wingCornice);
+
+      const wingRoof = new THREE.Mesh(trackGeo(createGabledRoofGeometry(wW + 0.9, wD + 0.9, 6.8, 0.75)), matRoofTeal);
+      wingRoof.position.set(wx, wH + 0.35, wz);
+      hq.add(wingRoof);
+      // Side dormer & arched window facing courtyard
+      for (const dz of [-4.2, 4.2]) {
+        const dormBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.3, 2.4, 2.5)), matStoneTrim);
+        dormBox.position.set(wx - side * (wW * 0.36), wH + 2.35, wz + dz);
+        hq.add(dormBox);
+        const dormCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.9, 1.4, 4)), matRoofTeal);
+        dormCap.rotation.y = Math.PI * 0.25;
+        dormCap.position.set(wx - side * (wW * 0.36), wH + 4.1, wz + dz);
+        hq.add(dormCap);
+        const cWin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 3.6, 2.1)), matWindowDark);
+        cWin.position.set(wx - side * (wW * 0.5 + 0.08), 11.2, wz + dz);
+        hq.add(cWin);
+      }
+      // Front wing windows
+      for (const wy of [6.5, 13.5]) {
+        const fFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 4.4, 0.6)), matStoneTrim);
+        fFrame.position.set(wx, wy, wz + wD * 0.5 + 0.12);
+        hq.add(fFrame);
+        const fGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 3.5, 0.7)), matWindowDark);
+        fGlass.position.set(wx, wy, wz + wD * 0.5 + 0.18);
+        hq.add(fGlass);
+      }
+      addBanner(wx, wH - 3.6, wz + wD * 0.5 + 0.7, 0, 1.45, false, hq);
     }
 
-    // Inner stone retaining wall with vertical buttresses cleanly separating Tier 1 from Tier 2!
-    const retAng = Math.atan2(-22 - (-40), 130 - (-125));
-    const retWall = new THREE.Mesh(
-      trackGeo(scaleBoxUVs(new THREE.BoxGeometry(292, 10.6, 5.2), 292, 10.6, 5.2, 10.0)),
-      matWallStoneAO
-    );
-    applyVerticalAO(retWall.geometry, 0.62, 0.94);
-    retWall.position.set(2, t1Y + 4.8, -32);
-    retWall.rotation.y = -retAng;
-    silhouetteGroup.add(retWall);
-    for (let bx = -126; bx <= 126; bx += 21) {
-      const bz = -32 + bx * Math.sin(retAng) + 2.8;
-      wallButtressRecords.push({ x: bx + 2, y: t1Y + 4.4, z: bz, rotY: -retAng, sy: 9.2 });
-    }
-    // Stone staircase climbing from Tier 1 right up onto Tier 2 Golden Boulevard!
-    addStoneStaircase(26, -12, t1Y, -44, CITY_TIER_Y.tier2, 13.5);
-    addStoneStaircase(-68, -14, t1Y, -44, CITY_TIER_Y.tier2, 11.5);
+    // Grand recessed arched portal with carved surround & 2 rows of recessed arched windows across keep facade
+    const archSurround = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(10.6, 10.6, 1.8), 10.6, 10.6, 1.8, UV_TILE_WALL_STONE)), matStoneTrim);
+    archSurround.position.set(0, 5.3, -8.0 + kD * 0.5 + 0.3);
+    hq.add(archSurround);
+    const hqDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.2, 8.6, 1.45)), matGateDoor);
+    hqDoor.position.set(0, 4.3, -8.0 + kD * 0.5 + 0.52);
+    hq.add(hqDoor);
+    const archCrest = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.15, 0)), matGoldTrim);
+    archCrest.scale.set(0.95, 1.2, 0.4);
+    archCrest.position.set(0, 10.6, -8.0 + kD * 0.5 + 1.25);
+    hq.add(archCrest);
 
-    // Market Stalls & micro props in Tier 1 square
-    const stalls = [
-      [48, 56, -0.8, 0], [52, 46, -1.4, 1], [22, 54, 1.1, 2], [28, 30, 0.4, 0],
-      [44, 28, -0.5, 1], [6, 20, 0.9, 2], [-18, 36, 0.3, 0],
-    ];
-    for (const [sx, sz, rot, ci] of stalls) {
-      addMarketStall(zoneCity, sx, t1Y, sz, rot, ci);
+    for (const wy of [13.8, 22.4]) {
+      for (const wx of [-12.0, -4.6, 4.6, 12.0]) {
+        const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 4.8, 0.65)), matStoneTrim);
+        frame.position.set(wx, wy, -8.0 + kD * 0.5 + 0.15);
+        hq.add(frame);
+        const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.7, 0.55, 1.0)), matStoneTrim);
+        sill.position.set(wx, wy - 2.35, -8.0 + kD * 0.5 + 0.35);
+        hq.add(sill);
+        const win = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 3.8, 0.72)), matWindowDark);
+        win.position.set(wx, wy, -8.0 + kD * 0.5 + 0.22);
+        hq.add(win);
+        const archTop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.1, 1.1, 0.72, 8, 1, false, 0, Math.PI)), matWindowDark);
+        archTop.rotation.x = Math.PI * 0.5;
+        archTop.rotation.y = Math.PI * 0.5;
+        archTop.position.set(wx, wy + 1.85, -8.0 + kD * 0.5 + 0.22);
+        hq.add(archTop);
+      }
     }
-    for (const lx of [30, 42, 56, 18, -4, -36]) {
-      zoneCity.lamps.push({ x: lx, y: t1Y, z: 54 });
+
+    // Enclosed U-shaped courtyard floor + sealed stone front wall + arched gate + banners
+    const court = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(kW + 2.0, 0.35, 22.4), kW + 2.0, 0.35, 22.4, UV_TILE_COBBLESTONE)), matRoadMain);
+    court.position.set(0, 0.17, 11.2);
+    hq.add(court);
+    for (const sx of [-1, 1]) {
+      const fWall = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(10.8, 3.8, 1.6), 10.8, 3.8, 1.6, UV_TILE_WALL_STONE)), matStoneTrim);
+      fWall.position.set(sx * 10.0, 1.9, 21.8);
+      hq.add(fWall);
+      const gPost = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 6.8, 2.2)), matStoneTrim);
+      gPost.position.set(sx * 4.8, 3.4, 21.8);
+      hq.add(gPost);
     }
-    zoneCity.flowers.push({ x: 46, y: t1Y, z: 68 }, { x: 26, y: t1Y, z: 68 }, { x: 36, y: t1Y, z: 32 });
-    zoneCity.barrels.push({ x: 18, y: t1Y, z: 42 }, { x: 19.2, y: t1Y, z: 41 }, { x: 56, y: t1Y, z: 34 });
+    const gateLintel = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(11.8, 1.6, 2.4), 11.8, 1.6, 2.4, UV_TILE_WALL_STONE)), matStoneTrim);
+    gateLintel.position.set(0, 6.8, 21.8);
+    hq.add(gateLintel);
+    addBanner(-13.0, 25.0, -8.0 + kD * 0.5 + 1.0, 0, 1.75, false, hq);
+    addBanner(13.0, 25.0, -8.0 + kD * 0.5 + 1.0, 0, 1.75, false, hq);
+    addBanner(0, 27.0, -8.0 + kD * 0.5 + 1.0, 0, 1.95, true, hq);
+
+    // Slender ~46m corner Belltower with clean teal-slate spire
+    const bTowerGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(9.2, 32.0, 9.2), 9.2, 32.0, 9.2, UV_TILE_WALL_STONE));
+    ensureWallAO(bTowerGeo, 0.82, 0.99);
+    const bTower = new THREE.Mesh(bTowerGeo, matWallStoneAO);
+    bTower.position.set(kW * 0.5 - 3.6, 16.0, -14.5);
+    hq.add(bTower);
+    const bTrim = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(10.6, 1.4, 10.6), 10.6, 1.4, 10.6, UV_TILE_WALL_STONE)), matStoneTrim);
+    bTrim.position.set(kW * 0.5 - 3.6, 32.2, -14.5);
+    hq.add(bTrim);
+    const bSpireGeo = trackGeo(new THREE.ConeGeometry(6.8, 14.0, 8));
+    bSpireGeo.computeVertexNormals();
+    const bSpire = new THREE.Mesh(bSpireGeo, matRoofTeal);
+    bSpire.position.set(kW * 0.5 - 3.6, 39.6, -14.5);
+    hq.add(bSpire);
+    const bFin = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.95, 0)), matGoldTrim);
+    bFin.position.set(kW * 0.5 - 3.6, 47.0, -14.5);
+    hq.add(bFin);
+
+    cityRoot.add(hq);
   }
 
   // =========================================================================
-  // 4. TIER 2 — GOLDEN OCHRE BOULEVARD, 3 GIANT WINDMILLS & KNIGHTS HQ (y = 14.0m)
+  // 5. TIER 3 — 110m CIRCULAR STATUE PLAZA, WINGED STATUE & CRUCIFORM CATHEDRAL
   // =========================================================================
   {
-    const t2Y = CITY_TIER_Y.tier2;
+    const t3Y = CITY_TIERS.tier3;
+    const cathY = CITY_TIERS.cathedral;
+    const drumX = STATUE_PLAZA_LOCAL.lx;
+    const drumZ = STATUE_PLAZA_LOCAL.lz;
+    const drumR = STATUE_PLAZA_LOCAL.r;
+    const drumH = t3Y - CITY_TIERS.tier2 + 2.0;
 
-    // Clipped Tier 2 limestone terrace polygon fitting STRICTLY inside the tapered fortress walls!
-    const t2PolyPts = [
-      [146, -22],
-      [150, -36],
-      [144, -86],
-      [108, -148],
-      [60, -204],
-      [-54, -206],
-      [-116, -145],
-      [-144, -66],
-      [-138, -42],
-    ];
-    const t2Shape = new THREE.Shape();
-    t2PolyPts.forEach(([px, pz], idx) => {
-      const lx = px * 0.985;
-      const lz = CITY_CENTER.z + (pz - CITY_CENTER.z) * 0.985;
-      if (idx === 0) t2Shape.moveTo(lx, -lz);
-      else t2Shape.lineTo(lx, -lz);
-    });
-    t2Shape.closePath();
-    const t2TopGeo = trackGeo(new THREE.ExtrudeGeometry(t2Shape, { depth: 10.8, bevelEnabled: false }));
-    t2TopGeo.rotateX(-Math.PI * 0.5);
-    const t2Uv = t2TopGeo.attributes.uv;
-    const t2Pos = t2TopGeo.attributes.position;
-    for (let i = 0; i < t2Pos.count; i++) {
-      t2Uv.setXY(i, t2Pos.getX(i) / 36.0, t2Pos.getZ(i) / 36.0);
+    const drumGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(drumR, drumR + 2.0, drumH, 40), drumR + 1.0, drumH, UV_TILE_WALL_STONE));
+    ensureWallAO(drumGeo, 0.78, 0.96);
+    const t3Drum = new THREE.Mesh(drumGeo, matWallStoneAO);
+    t3Drum.position.set(drumX, t3Y - drumH * 0.5, drumZ);
+    cityRoot.add(t3Drum);
+    const t3Cornice = new THREE.Mesh(trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(drumR + 1.2, drumR + 0.6, 1.2, 40), drumR + 1.0, 1.2, UV_TILE_WALL_STONE)), matStoneTrim);
+    t3Cornice.position.set(drumX, t3Y - 0.6, drumZ);
+    cityRoot.add(t3Cornice);
+    const t3Top = new THREE.Mesh(trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(drumR + 0.6, drumR + 0.6, 0.55, 40), drumR + 0.6, 0.55, UV_TILE_COBBLESTONE)), matCobbleT2);
+    t3Top.position.set(drumX, t3Y - 0.08, drumZ);
+    cityRoot.add(t3Top);
+
+    // 6 High-contrast crimson-and-gold banners ringing curved drum wall facing SE (+lz)
+    for (const ang of [-1.08, -0.78, -0.28, 0.28, 0.78, 1.08]) {
+      addBanner(drumX + Math.sin(ang) * (drumR + 2.4), t3Y - 0.2, drumZ + Math.cos(ang) * (drumR + 2.4), ang, 2.0, true, cityRoot);
     }
-    t2Uv.needsUpdate = true;
-    const t2Top = new THREE.Mesh(t2TopGeo, matCobbleT2);
-    t2Top.position.y = t2Y - 10.8;
-    silhouetteGroup.add(t2Top);
 
-    // Hero curving 13m Golden Boulevard strip overlooking Tier 1 rooftops
-    const blvd = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(204, 0.32, 14.5)), matCobbleOchre);
-    blvd.position.set(-2, t2Y + 0.16, -50);
-    blvd.rotation.y = -0.068;
-    silhouetteGroup.add(blvd);
-    const blvdRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(204, 1.35, 0.9)), matStoneTrim);
-    blvdRail.position.set(-2, t2Y + 0.72, -42.4);
-    blvdRail.rotation.y = -0.068;
-    silhouetteGroup.add(blvdRail);
-
-    // Rich dense elevated Tudor cluster filling the Golden Boulevard & flanks (matching Mondstadt silhouette!)
-    addTudorHouse(14, -72, 0.08, { w: 12.6, d: 9.2, h: 7.0, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true, smoke: true, yBase: t2Y });
-    addTudorHouse(36, -68, -0.14, { w: 11.4, d: 8.6, h: 6.6, roof: 'terracotta', twoStory: true, dormer: true, lit: true, yBase: t2Y });
-    addTudorHouse(56, -58, -0.25, { w: 10.8, d: 8.2, h: 6.2, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true, yBase: t2Y });
-    addTudorHouse(84, -66, -0.35, { w: 11.6, d: 8.4, h: 6.4, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true, smoke: true, yBase: t2Y });
-    addTudorHouse(106, -58, -0.82, { w: 10.8, d: 8.0, h: 6.2, roof: 'teal', twoStory: true, lit: true, yBase: t2Y });
-    addTudorHouse(86, -102, -0.45, { w: 11.4, d: 8.4, h: 6.6, roof: 'teal', twoStory: true, dormer: true, lit: true, yBase: t2Y });
-    addTudorHouse(108, -96, -0.78, { w: 10.8, d: 8.0, h: 6.4, roof: 'terracotta', twoStory: true, lit: true, yBase: t2Y });
-    addTudorHouse(76, -128, -0.5, { w: 11.2, d: 8.2, h: 6.8, roof: 'terracotta', twoStory: true, dormer: true, lit: true, yBase: t2Y });
-    addTudorHouse(-18, -98, 0.08, { w: 11.6, d: 8.4, h: 6.8, roof: 'terracotta', twoStory: true, dormer: true, lit: true, yBase: t2Y });
-    addTudorHouse(-62, -74, 0.22, { w: 11.8, d: 8.6, h: 6.6, roof: 'terracotta', twoStory: true, dormer: true, ivy: true, lit: true, smoke: true, yBase: t2Y });
-    addTudorHouse(-92, -66, 0.35, { w: 10.8, d: 8.0, h: 6.2, roof: 'terracotta', twoStory: true, lit: true, yBase: t2Y });
-
-    // 3 GIANT WINDMILLS IN AN ICONIC ASYMMETRIC TRIANGLE (5 solid trapezoidal cream sails each!)
-    addWindmill(-106, -90, 0.35, 1.42, 0.0, t2Y, 5);   // 1. Far-left windmill (near Knights HQ)
-    addWindmill(-28, -56, 0.25, 1.48, 1.1, t2Y, 5);    // 2. Hero front-center-left windmill
-    addWindmill(62, -92, -0.18, 1.38, 2.3, t2Y, 5);    // 3. Mid-right windmill behind red roofs
-
-    // KNIGHTS OF FAVONIUS HQ (Mid-Back-Left Fortress Block: -X, -Z)
-    {
-      const hq = new THREE.Group();
-      hq.position.set(-68, t2Y, -118);
-      hq.rotation.y = 0.2;
-
-      // Huge 3-story cool slate-grey flat-topped keep body
-      const keep = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(38, 22, 24), 38, 22, 24, 9.0)), matWallStoneAO);
-      applyVerticalAO(keep.geometry, 0.65, 0.92);
-      keep.position.y = 11.0;
-      hq.add(keep);
-      const keepParapet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(39.4, 2.0, 25.4)), matStoneTrim);
-      keepParapet.position.y = 22.8;
-      hq.add(keepParapet);
-
-      // 2 Massive Square Projecting Front Towers framing arched courtyard gate
-      for (const side of [-1, 1]) {
-        const tx = side * 13.5;
-        const ft = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(11.5, 29.0, 11.5), 11.5, 29.0, 11.5, 9.0)), matWallStoneAO);
-        applyVerticalAO(ft.geometry, 0.62, 0.94);
-        ft.position.set(tx, 14.5, 13.5);
-        hq.add(ft);
-        const ftCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(13.2, 2.4, 13.2)), matStoneTrim);
-        ftCrown.position.set(tx, 29.2, 13.5);
-        hq.add(ftCrown);
-        // Dark arched windows across front keep & towers
-        for (const wy of [11.5, 19.5]) {
-          const win = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 3.6, 0.4)), matDarkRecess);
-          win.position.set(tx, wy, 19.35);
-          hq.add(win);
-        }
-        // Flat crenellations along top rim
-        for (const cm of [-4.2, -1.4, 1.4, 4.2]) {
-          const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.7, 1.8, 1.3)), matStone);
-          m.position.set(tx + cm, 31.2, 19.3);
-          hq.add(m);
-        }
+    // Ringing curved stone colonnade arcade — EXACT OPEN GAPS matching ALL 3 Tier 2->3 STAIRS[]!
+    const stairGaps = STAIRS.filter((s) => s.from === 'tier2' && s.to === 'tier3').map((s) => ({
+      ang: s.drumAngle || 0,
+      halfArc: Math.asin(Math.min(0.9, (s.width * 0.5 + 1.6) / drumR)),
+    }));
+    const isBlockedByStairGap = (ang) => {
+      for (const g of stairGaps) {
+        let diff = Math.abs(ang - g.ang);
+        if (diff > Math.PI) diff = Math.PI * 2 - diff;
+        if (diff < g.halfArc) return true;
       }
-      // Tall dark arched main courtyard portal + front keep mullioned windows
-      const hqGate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.5, 9.2, 0.8)), matTunnelDark);
-      hqGate.position.set(0, 4.6, 12.1);
-      hq.add(hqGate);
-      for (const wx of [-4.2, 4.2]) {
-        const kw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 3.8, 0.4)), matDarkRecess);
-        kw.position.set(wx, 15.8, 12.15);
-        hq.add(kw);
-      }
-
-      // Tall Slender Teal-Spired Belltower at back-right corner of Knights HQ!
-      const btx = 18.0;
-      const btz = -10.5;
-      const bTower = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(9.6, 40.0, 9.6), 9.6, 40.0, 9.6, 8.5)), matWallStoneAO);
-      applyVerticalAO(bTower.geometry, 0.62, 0.94);
-      bTower.position.set(btx, 20.0, btz);
-      hq.add(bTower);
-      for (const wy of [26.0, 34.5]) {
-        const bwF = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 4.2, 0.4)), matDarkRecess);
-        bwF.position.set(btx, wy, btz + 4.9);
-        hq.add(bwF);
-        const bwS = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 4.2, 2.1)), matDarkRecess);
-        bwS.position.set(btx + 4.9, wy, btz);
-        hq.add(bwS);
-      }
-      const bTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 1.8, 10.8)), matStoneTrim);
-      bTrim.position.set(btx, 40.5, btz);
-      hq.add(bTrim);
-      const bSpire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(6.8, 22.0, 4)), matRoofTeal);
-      bSpire.rotation.y = Math.PI * 0.25;
-      bSpire.position.set(btx, 52.0, btz);
-      hq.add(bSpire);
-      const bFinial = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.9, 0)), matGoldTrim);
-      bFinial.position.set(btx, 63.6, btz);
-      hq.add(bFinial);
-
-      silhouetteGroup.add(hq);
-      addBanner(-68, t2Y + 19.5, -104.0, 0.2, 1.65, true);
-      addShadow(-68, t2Y, -118, 26, 20);
-    }
-
-    // Boulevard streetlamps & flower planters
-    for (const lx of [-66, -34, -4, 26, 56]) {
-      zoneCity.lamps.push({ x: lx, y: t2Y, z: -48 });
-      zoneCity.flowers.push({ x: lx, y: t2Y, z: -55 });
-    }
-
-    // Grand staircase ascending from Tier 2 up onto Tier 3 Circular Cathedral Plaza!
-    addStoneStaircase(0, -104, t2Y, -124, CITY_TIER_Y.tier3, 19.0);
-  }
-
-  // =========================================================================
-  // 5. TIER 3 — CIRCULAR PLAZA, COLONNADE, WINGED STATUE & GOTHIC CATHEDRAL (y = 27.5m)
-  // =========================================================================
-  {
-    const t3Y = CITY_TIER_Y.tier3;
-    const drumX = 0;
-    const drumZ = -164;
-    const drumR = 45.0;
-
-    // Towering Vertical Circular Stone Drum Base rising +13.5m dramatically above Tier 2!
-    const t3Drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(drumR, drumR + 1.6, 17.0, 28)), matWallStoneAO);
-    applyVerticalAO(t3Drum.geometry, 0.56, 0.94);
-    t3Drum.position.set(drumX, t3Y - 8.5, drumZ);
-    silhouetteGroup.add(t3Drum);
-    const t3Cornice = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(drumR + 1.0, drumR + 0.6, 1.1, 28)), matStoneTrim);
-    t3Cornice.position.set(drumX, t3Y - 0.55, drumZ);
-    silhouetteGroup.add(t3Cornice);
-
-    const t3Top = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(drumR + 0.6, drumR + 0.6, 0.6, 28)), matCobbleT2);
-    t3Top.position.set(drumX, t3Y - 0.1, drumZ);
-    silhouetteGroup.add(t3Top);
-
-    // 6 Vertical Crimson-and-Gold Banners hanging cleanly outside the vertical stone drum wall!
-    const bannerAngles = [-1.05, -0.62, -0.25, 0.25, 0.62, 1.05];
-    for (const ang of bannerAngles) {
-      const bx = drumX + Math.sin(ang) * (drumR + 2.35);
-      const bz = drumZ + Math.cos(ang) * (drumR + 2.35);
-      addBanner(bx, t3Y - 0.4, bz, ang, 1.9, true);
-    }
-
-    // Ringing Curved Stone Colonnade Arcade (gap cleanly opens toward +Z front staircase!)
-    const colCount = 26;
+      // Also keep NW axial exit toward Cathedral wide open!
+      let diffNW = Math.abs(Math.abs(ang) - Math.PI);
+      if (diffNW < 0.36) return true;
+      return false;
+    };
+    const colCount = 36;
     for (let i = 0; i < colCount; i++) {
-      const ang = (i / colCount) * Math.PI * 2;
-      if (Math.abs(Math.sin(ang)) < 0.26 && Math.cos(ang) > 0) continue; // open front staircase landing!
-      const cx = drumX + Math.sin(ang) * (drumR - 2.2);
-      const cz = drumZ + Math.cos(ang) * (drumR - 2.2);
-      colonnadePillarRecords.push({ x: cx, y: t3Y + 3.8, z: cz, rotY: ang });
+      const ang = ((i / colCount) * Math.PI * 2) - Math.PI;
+      if (isBlockedByStairGap(ang)) continue;
+      colonnadePillarRecords.push({
+        x: drumX + Math.sin(ang) * (drumR - 2.6),
+        y: t3Y + 4.4,
+        z: drumZ + Math.cos(ang) * (drumR - 2.6),
+        rotY: ang,
+      });
     }
-    const ringGeo = trackGeo(new THREE.TorusGeometry(drumR - 2.2, 0.95, 6, 32, Math.PI * 1.78));
-    ringGeo.rotateX(Math.PI * 0.5);
-    ringGeo.rotateY(-Math.PI * 0.61); // centers the open arc gap squarely toward +Z above the front stairs!
-    const colRing = new THREE.Mesh(ringGeo, matStoneTrim);
-    colRing.position.set(drumX, t3Y + 7.6, drumZ);
-    silhouetteGroup.add(colRing);
+    for (const arcRot of [Math.PI * 0.28, -Math.PI * 0.72]) {
+      const arcGeo = trackGeo(new THREE.TorusGeometry(drumR - 2.6, 1.05, 6, 24, Math.PI * 0.48));
+      arcGeo.rotateX(Math.PI * 0.5);
+      arcGeo.rotateY(arcRot);
+      const arcMesh = new THREE.Mesh(arcGeo, matStoneTrim);
+      arcMesh.position.set(drumX, t3Y + 8.8, drumZ);
+      cityRoot.add(arcMesh);
+    }
 
-    // Shallow Circular Reflecting Pool & Graceful Winged Wind God Statue!
-    const poolX = 0;
-    const poolZ = -146;
-    const poolRim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(16.2, 17.0, 1.1, 20)), matStoneTrim);
-    poolRim.position.set(poolX, t3Y + 0.5, poolZ);
-    silhouetteGroup.add(poolRim);
-    const poolWater = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(14.6, 14.6, 0.35, 20)), matFountainWater);
-    poolWater.position.set(poolX, t3Y + 0.95, poolZ);
-    silhouetteGroup.add(poolWater);
+    // Circular Reflecting Pool + 8-Petal Star Pedestal + ~42m Winged Wind God Statue facing SE (+lz)
+    const poolRim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(STATUE_PLAZA_LOCAL.poolR, STATUE_PLAZA_LOCAL.poolR + 1.0, 1.15, 28)), matStoneTrim);
+    poolRim.position.set(drumX, t3Y + 0.58, drumZ);
+    cityRoot.add(poolRim);
+    const poolWater = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(STATUE_PLAZA_LOCAL.poolR - 1.5, STATUE_PLAZA_LOCAL.poolR - 1.5, 0.35, 28)), matFountainWater);
+    poolWater.position.set(drumX, t3Y + 1.05, drumZ);
+    cityRoot.add(poolWater);
+
+    // 8-petal decorative stone star island inside reflecting pool
+    const starIsland = new THREE.Group();
+    starIsland.position.set(drumX, t3Y + 1.18, drumZ);
+    const petalGeo = trackGeo(new THREE.ConeGeometry(4.4, 14.5, 4));
+    petalGeo.rotateX(Math.PI * 0.5);
+    petalGeo.scale(1.0, 0.16, 1.0);
+    for (let k = 0; k < 8; k++) {
+      const pm = new THREE.Mesh(petalGeo, k % 2 === 0 ? matStoneTrim : matRoofTeal);
+      const a = (k / 8) * Math.PI * 2;
+      pm.position.set(Math.sin(a) * 9.0, 0.14, Math.cos(a) * 9.0);
+      pm.rotation.y = a;
+      starIsland.add(pm);
+    }
+    cityRoot.add(starIsland);
 
     const st = new THREE.Group();
-    st.position.set(poolX, t3Y + 1.0, poolZ);
-    const ped1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(4.4, 5.4, 2.2, 8)), matStone);
-    ped1.position.y = 1.1;
+    st.position.set(drumX, t3Y + 1.25, drumZ);
+    const sScale = 1.68;
+    const ped1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.4 * sScale, 4.2 * sScale, 1.8 * sScale, 8)), matStone);
+    ped1.position.y = 0.9 * sScale;
     st.add(ped1);
-    const ped2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.6, 3.6, 5.4, 8)), matStoneDark);
-    ped2.position.y = 4.6;
+    const ped2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.0 * sScale, 2.8 * sScale, 4.2 * sScale, 8)), matStoneDark);
+    ped2.position.y = 3.7 * sScale;
     st.add(ped2);
-    // Slender draped figure + hood + raised hands holding wind orb
-    const robe = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.2, 10.6, 7)), matStatue);
-    robe.position.y = 11.4;
+    const robe = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.8 * sScale, 8.6 * sScale, 7)), matStatue);
+    robe.position.y = 9.2 * sScale;
     st.add(robe);
-    const torso = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.05, 1.45, 5.2, 6)), matStatue);
-    torso.position.y = 16.5;
+    const torso = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.9 * sScale, 1.25 * sScale, 4.4 * sScale, 6)), matStatue);
+    torso.position.y = 13.4 * sScale;
     st.add(torso);
-    const head = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.3, 1)), matStatue);
-    head.position.y = 20.2;
+    const head = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.05 * sScale, 1)), matStatue);
+    head.position.y = 16.4 * sScale;
     st.add(head);
-    const halo = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.4, 0.22, 5, 16)), matStoneTrim);
-    halo.position.set(0, 20.3, -0.8);
+    const halo = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.0 * sScale, 0.18 * sScale, 5, 16)), matStoneTrim);
+    halo.position.set(0, 16.5 * sScale, -0.65 * sScale);
     st.add(halo);
-    // Sweeping layered angelic feather fan (5 tapered angled blades per side!)
     const wingDefs = [
-      [3.8, 17.6, -0.8, 0.28, 7.6, 2.2],
-      [6.4, 19.3, -1.0, 0.56, 10.8, 2.3],
-      [8.8, 21.8, -1.2, 0.80, 12.2, 2.0],
-      [11.0, 24.4, -1.4, 1.02, 10.6, 1.5],
-      [12.4, 26.8, -1.6, 1.18, 7.8, 1.0],
+      [3.1, 14.2, -0.7, 0.28, 6.2, 1.8],
+      [5.2, 15.6, -0.85, 0.56, 8.8, 1.9],
+      [7.1, 17.6, -1.0, 0.80, 10.0, 1.7],
+      [8.9, 19.6, -1.15, 1.02, 8.6, 1.2],
+      [10.0, 21.6, -1.3, 1.18, 6.4, 0.9],
     ];
     for (const side of [-1, 1]) {
       for (const [wx, wy, wz, rz, len, wid] of wingDefs) {
-        const feather = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(wid * 0.55, len, 4)), matStatue);
-        feather.scale.set(1.0, 1.0, 0.28);
-        feather.position.set(side * wx, wy, wz);
+        const feather = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(wid * 0.55 * sScale, len * sScale, 4)), matStatue);
+        feather.scale.set(1.0, 1.0, 0.26);
+        feather.position.set(side * wx * sScale, wy * sScale, wz * sScale);
         feather.rotation.z = side * -(Math.PI * 0.5 - rz);
         feather.rotation.y = side * -0.18;
         st.add(feather);
       }
     }
-    silhouetteGroup.add(st);
-    addShadow(poolX, t3Y, poolZ, 8.2, 8.2);
+    cityRoot.add(st);
+    addCityShadow(drumX, t3Y, drumZ, 12.0, 12.0);
 
-    // MONUMENTAL GOTHIC CATHEDRAL — Charcoal-Slate Roofs, Twin Razor Spires & 6 Pinnacles!
+    // -----------------------------------------------------------------------
+    // CRUCIFORM GOTHIC CATHEDRAL (~88m TWIN SPIRES + 4 PINNACLES + 6 FLYING BUTTRESSES!)
+    // -----------------------------------------------------------------------
     const cat = new THREE.Group();
-    cat.position.set(0, t3Y, -188);
+    cat.position.set(CATHEDRAL_LOCAL.lx, cathY, CATHEDRAL_LOCAL.lz);
 
-    const nave = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(25.0, 32.0, 38.0), 25, 32, 38, 10.0)), matWallStoneAO);
-    applyVerticalAO(nave.geometry, 0.62, 0.96);
-    nave.position.y = 16.0;
+    // Wide stepped approach from Statue Plaza (tier3Y) up to Cathedral (cathY)
+    const cRise = cathY - t3Y;
+    for (let si = 0; si < 8; si++) {
+      const stepY = t3Y + (si + 0.5) * (cRise / 8);
+      const stepZ = -227 - si * 1.4;
+      const step = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(20.0, cRise / 8 + 0.1, 1.6), 20.0, 0.5, 1.6, UV_TILE_COBBLESTONE)), matRoadMain);
+      step.position.set(0, stepY, stepZ);
+      cityRoot.add(step);
+    }
+
+    // Main axial nave
+    const naveGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(CATHEDRAL_LOCAL.naveW, 30.0, CATHEDRAL_LOCAL.naveL), CATHEDRAL_LOCAL.naveW, 30, CATHEDRAL_LOCAL.naveL, UV_TILE_WALL_STONE));
+    ensureWallAO(naveGeo, 0.82, 0.98);
+    const nave = new THREE.Mesh(naveGeo, matWallStoneAO);
+    nave.position.y = 15.0;
     cat.add(nave);
-
-    const naveRoof = new THREE.Mesh(trackGeo(createGabledRoofGeometry(26.0, 39.2, 18.0, 1.4)), matRoofCathedralSlate);
-    naveRoof.position.y = 31.8;
+    const naveRoof = new THREE.Mesh(trackGeo(createGabledRoofGeometry(CATHEDRAL_LOCAL.naveW + 0.8, CATHEDRAL_LOCAL.naveL + 1.0, 13.5, 1.1)), matRoofTeal);
+    naveRoof.position.y = 29.8;
     cat.add(naveRoof);
 
-    // Flying buttresses & stained-glass lancets on both flanks
-    const buttGeo = trackGeo(new THREE.BoxGeometry(4.0, 23.0, 2.4));
+    // Cruciform Transept crossing wings (FIXED: applyVerticalAO so transept never renders black!)
+    const tranGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(CATHEDRAL_LOCAL.transeptW, 27.5, CATHEDRAL_LOCAL.transeptL), CATHEDRAL_LOCAL.transeptW, 27.5, CATHEDRAL_LOCAL.transeptL, UV_TILE_WALL_STONE));
+    ensureWallAO(tranGeo, 0.82, 0.98);
+    const tran = new THREE.Mesh(tranGeo, matWallStoneAO);
+    tran.position.set(0, 13.75, -5.0);
+    cat.add(tran);
+    const tranRoofGeo = trackGeo(createGabledRoofGeometry(CATHEDRAL_LOCAL.transeptL + 0.8, CATHEDRAL_LOCAL.transeptW + 1.0, 12.6, 1.05));
+    tranRoofGeo.rotateY(Math.PI * 0.5);
+    const tranRoof = new THREE.Mesh(tranRoofGeo, matRoofTeal);
+    tranRoof.position.set(0, 27.2, -5.0);
+    cat.add(tranRoof);
+
+    // EXACT 6 FLYING BUTTRESSES (3 per flank, clearly projecting out!)
+    const buttLegGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(3.6, 22.5, 2.8), 3.6, 22.5, 2.8, UV_TILE_WALL_STONE));
+    const buttArmGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(8.6, 2.6, 2.0), 8.6, 2.6, 2.0, UV_TILE_WALL_STONE));
     for (const side of [-1, 1]) {
-      for (let i = -2; i <= 2; i++) {
-        const b = new THREE.Mesh(buttGeo, matStoneDark);
-        b.position.set(side * 14.4, 11.4, i * 7.6);
-        b.rotation.z = side * 0.16;
-        cat.add(b);
+      for (const bz of CATHEDRAL_LOCAL.buttressOffsetsZ) {
+        const outerPier = new THREE.Mesh(buttLegGeo, matStoneDark);
+        outerPier.position.set(side * CATHEDRAL_LOCAL.buttressHalfSpan, 11.25, bz);
+        cat.add(outerPier);
+        const pierCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.1, 6.0, 4)), matRoofTeal);
+        pierCap.rotation.y = Math.PI * 0.25;
+        pierCap.position.set(side * CATHEDRAL_LOCAL.buttressHalfSpan, 25.2, bz);
+        cat.add(pierCap);
+        const archArm = new THREE.Mesh(buttArmGeo, matStoneTrim);
+        archArm.position.set(side * (CATHEDRAL_LOCAL.buttressHalfSpan - 4.2), 21.0, bz);
+        archArm.rotation.z = side * -0.45;
+        cat.add(archArm);
       }
-      for (let i = -1; i <= 1; i++) {
-        const lg = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.8, 12.2)), matLancetGlass);
-        lg.position.set(side * 12.75, 18.0, i * 9.0);
+      for (const lzOff of [-16.0, 6.0, 22.0]) {
+        const lg = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.8, 13.5)), matLancetGlass);
+        lg.position.set(side * (CATHEDRAL_LOCAL.naveW * 0.5 + 0.18), 18.0, lzOff);
         lg.rotation.y = side * Math.PI * 0.5;
         cat.add(lg);
       }
     }
 
-    // Pointed portal & glowing rose window
-    const portal = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.0, 13.0, 4.2)), matStoneDark);
-    portal.position.set(0, 6.5, 19.6);
+    // SE-facing facade (+lz): grand portal, rose window & 2 slender ~88m belltowers/spires
+    const portal = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(11.4, 13.6, 4.6), 11.4, 13.6, 4.6, UV_TILE_WALL_STONE)), matStoneDark);
+    portal.position.set(0, 6.8, CATHEDRAL_LOCAL.naveL * 0.5 + 1.0);
     cat.add(portal);
-    const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.8, 9.5, 4.5)), matTunnelDark);
-    door.position.set(0, 4.8, 19.7);
+    const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.4, 10.2, 5.2)), matTunnelDark);
+    door.position.set(0, 5.1, CATHEDRAL_LOCAL.naveL * 0.5 + 1.1);
     cat.add(door);
-    const rose = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.6, 11.6)), matRoseWindow);
-    rose.position.set(0, 23.5, 19.25);
+    const rose = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.2, 11.2)), matRoseWindow);
+    rose.position.set(0, 22.5, CATHEDRAL_LOCAL.naveL * 0.5 + 0.28);
     cat.add(rose);
 
-    // 2 Soaring Twin Belltowers tapering to razor spires!
     for (const side of [-1, 1]) {
-      const tx = side * 14.4;
-      const tz = 14.2;
-      const tower = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(10.8, 52.0, 10.8), 10.8, 52, 10.8, 9.0)), matWallStoneAO);
-      applyVerticalAO(tower.geometry, 0.62, 0.96);
+      const tx = side * 13.4;
+      const tz = CATHEDRAL_LOCAL.naveL * 0.5 - 5.2;
+      const towerGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(9.6, 52.0, 9.6), 9.6, 52, 9.6, UV_TILE_WALL_STONE));
+      ensureWallAO(towerGeo, 0.82, 0.99);
+      const tower = new THREE.Mesh(towerGeo, matWallStoneAO);
       tower.position.set(tx, 26.0, tz);
       cat.add(tower);
-
-      const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(12.2, 2.2, 12.2)), matStoneTrim);
-      trim.position.set(tx, 52.4, tz);
+      const trim = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(10.8, 1.9, 10.8), 10.8, 1.9, 10.8, UV_TILE_WALL_STONE)), matStoneTrim);
+      trim.position.set(tx, 52.5, tz);
       cat.add(trim);
-
-      const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(7.2, 34.0, 8)), matRoofCathedralSlate);
-      spire.position.set(tx, 70.0, tz);
+      const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(6.2, 30.0, 8)), matRoofTeal);
+      spire.position.set(tx, 68.0, tz);
       cat.add(spire);
-
-      const needle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 0.65, 10.0, 5)), matGoldTrim);
-      needle.position.set(tx, 89.0, tz);
+      const needle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.52, 9.0, 5)), matGoldTrim);
+      needle.position.set(tx, 84.5, tz);
       cat.add(needle);
-
-      const bellWin = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.4, 11.5)), matLancetGlass);
-      bellWin.position.set(tx, 43.0, tz + 5.52);
+      const bellWin = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.0, 12.2)), matLancetGlass);
+      bellWin.position.set(tx, 42.5, tz + 4.92);
       cat.add(bellWin);
 
-      // 4 flanking slender Gothic pinnacles around nave corners!
-      for (const pz of [-6, 4, -15]) {
-        const pin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.1, 1.8, 12.0, 6)), matStoneTrim);
-        pin.position.set(side * 12.8, 36.0, pz);
+      // 2 slender corner pinnacles per facade tower (total 4 pinnacles!)
+      for (const pxOff of [-4.6, 4.6]) {
+        const pin = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.1, 9.5, 4)), matStoneTrim);
+        pin.position.set(tx + pxOff, 57.5, tz + 4.4);
         cat.add(pin);
-        const pTip = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.6, 12.5, 6)), matRoofCathedralSlate);
-        pTip.position.set(side * 12.8, 48.0, pz);
-        cat.add(pTip);
       }
     }
 
-    const apseSpire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.8, 22.0, 6)), matRoofCathedralSlate);
-    apseSpire.position.set(0, 59.0, -9.0);
+    // NW semicircular apse overlooking deep Cider Lake
+    const apseGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(11.5, 11.5, 25.0, 16), 11.5, 25.0, UV_TILE_WALL_STONE));
+    ensureWallAO(apseGeo, 0.82, 0.98);
+    const apse = new THREE.Mesh(apseGeo, matWallStoneAO);
+    apse.position.set(0, 12.5, -CATHEDRAL_LOCAL.naveL * 0.5 - 2.0);
+    cat.add(apse);
+    const apseCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(12.2, 13.0, 16)), matRoofTeal);
+    apseCap.position.set(0, 31.2, -CATHEDRAL_LOCAL.naveL * 0.5 - 2.0);
+    cat.add(apseCap);
+    const apseSpire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.6, 22.0, 6)), matRoofCathedralSlate);
+    apseSpire.position.set(0, 51.0, -5.0);
     cat.add(apseSpire);
 
-    silhouetteGroup.add(cat);
-    addShadow(0, t3Y, -188, 28, 30);
-
-    // -----------------------------------------------------------------------
-    // DRAMATIC FLAT-TOPPED SLATE-GREY ROCK CLIFFS FRAMING CIDER LAKE (-X, -Z)
-    // -----------------------------------------------------------------------
-    const matCliffRock = trackMat(new THREE.MeshLambertMaterial({
-      map: textures.rock,
-      color: '#9aa8b2',
-      vertexColors: true,
-      flatShading: true,
-    }));
-    const matCliffCap = trackMat(new THREE.MeshLambertMaterial({ color: '#69b066', flatShading: true }));
-    const cliffMesas = [
-      // Left-side sheer cliffs framing the western turquoise strait
-      [-318, -58, 52, 42, 34, 0.2],
-      [-332, -138, 60, 50, 44, -0.15],
-      [-298, -225, 58, 54, 48, 0.3],
-      // Towering back cliffs behind Cathedral & lake bay
-      [-215, -312, 72, 58, 42, 0.08],
-      [-92, -338, 76, 62, 46, -0.1],
-      [48, -336, 70, 50, 44, 0.14],
-      // Dramatic eastern bay cliffs right of Cathedral
-      [182, -322, 68, 46, 40, -0.22],
-      [278, -286, 64, 42, 38, 0.35],
-    ];
-    for (const [cx, cz, rx, h, rz, rot] of cliffMesas) {
-      const mGroup = new THREE.Group();
-      mGroup.position.set(cx, -5.0, cz);
-      mGroup.rotation.y = rot;
-      const bodyGeo = trackGeo(new THREE.CylinderGeometry(rx * 0.86, rx * 1.12, h, 8));
-      bodyGeo.scale(1.0, 1.0, rz / rx);
-      applyVerticalAO(bodyGeo, 0.56, 0.96);
-      const body = new THREE.Mesh(bodyGeo, matCliffRock);
-      body.position.y = h * 0.5;
-      mGroup.add(body);
-      const capGeo = trackGeo(new THREE.CylinderGeometry(rx * 0.88, rx * 0.90, 3.6, 8));
-      capGeo.scale(1.0, 1.0, rz / rx);
-      const cap = new THREE.Mesh(capGeo, matCliffCap);
-      cap.position.y = h + 1.2;
-      mGroup.add(cap);
-      silhouetteGroup.add(mGroup);
+    // Scenic stone overlook parapet & pillars ringing the NW promontory edge (NO castle curtain wall!)
+    const promFrontZ = CATHEDRAL_PROMONTORY_LOCAL[2].lz; // -365
+    const promHalfW = Math.abs(CATHEDRAL_PROMONTORY_LOCAL[0].lx); // 55
+    for (let i = -8; i <= 8; i++) {
+      const ang = (i / 8) * (Math.PI * 0.5);
+      const px = Math.sin(ang) * (promHalfW * 0.85);
+      const pz = promFrontZ - 14 - Math.cos(ang) * 32.0;
+      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 2.8, 1.5)), matStoneTrim);
+      post.position.set(px, cathY + 1.4, pz);
+      cityRoot.add(post);
     }
-  }
-
-  // =========================================================================
-  // 6. WINDRISE GREAT TREE — ADVENTURER CAMP & STONE STATUE (168, 355)
-  // =========================================================================
-  {
-    const wy = getTerrainHeight(WINDRISE_TREE.x, WINDRISE_TREE.z, seed);
-    // Stone Wind statue beside Great Tree
-    const ws = new THREE.Group();
-    ws.position.set(WINDRISE_TREE.x + 14, wy, WINDRISE_TREE.z + 8);
-    ws.rotation.y = -0.6;
-    const wPed = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.0, 2.6, 2.2, 8)), matStoneDark);
-    wPed.position.y = 1.0;
-    ws.add(wPed);
-    const wFig = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.2, 4.6, 6)), matStatue);
-    wFig.position.y = 4.2;
-    ws.add(wFig);
-    const wOrb = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.65, 0)), matFountainWater);
-    wOrb.position.set(0, 7.2, 0.5);
-    ws.add(wOrb);
-    silhouetteGroup.add(ws);
-
-    // Small adventurer camp tent + glowing campfire
-    const tent = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.8, 3.8, 4)), matTentCream);
-    tent.rotation.y = 0.8;
-    tent.position.set(WINDRISE_TREE.x - 13, wy + 1.8, WINDRISE_TREE.z + 10);
-    zoneWindrise.group.add(tent);
-    const fire = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.9, 0)), matEmberGlow);
-    fire.position.set(WINDRISE_TREE.x - 8, wy + 0.9, WINDRISE_TREE.z + 14);
-    zoneWindrise.group.add(fire);
-    pulsingGlows.push({ mesh: fire, baseY: wy + 0.9, speed: 5.5, amp: 0.16 });
-    zoneWindrise.crates.push({ x: WINDRISE_TREE.x - 16, y: wy, z: WINDRISE_TREE.z + 7 });
-    zoneWindrise.lamps.push({ x: WINDRISE_TREE.x + 8, y: wy, z: WINDRISE_TREE.z + 16 });
-  }
-
-  // =========================================================================
-  // 7. SATELLITE VILLAGE 1: LÀNG THANH TUYỀN (SPRINGVALE) — 15 HOUSES + STREAM + PUMPKINS
-  // =========================================================================
-  {
-    const v = VILLAGES[0];
-    const vy = v.targetHeight;
-
-    // Small shallow blue spring stream channel + arched wooden footbridge across it
-    const springPool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.5, 42)), matFountainWater);
-    springPool.rotation.x = -Math.PI * 0.5;
-    springPool.rotation.z = 0.35;
-    springPool.position.set(v.x - 4, vy + 0.08, v.z);
-    silhouetteGroup.add(springPool);
-
-    const fBridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(12.0, 0.5, 4.4)), matWoodDark);
-    fBridge.position.set(v.x - 4, vy + 0.8, v.z);
-    fBridge.rotation.y = 0.35;
-    silhouetteGroup.add(fBridge);
-
-    // Central stone well
-    const well = new THREE.Group();
-    well.position.set(v.x + 12, vy, v.z - 6);
-    const wRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.8, 4.2, 1.2, 10)), matStone);
-    wRing.position.y = 0.55;
-    well.add(wRing);
-    const wPool = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.1, 3.1, 0.25, 10)), matFountainWater);
-    wPool.position.y = 1.05;
-    well.add(wPool);
-    const wRoof = new THREE.Mesh(trackGeo(createGabledRoofGeometry(6.8, 3.4, 2.2, 0.45)), matRoofTerracotta);
-    wRoof.position.y = 3.6;
-    well.add(wRoof);
-    silhouetteGroup.add(well);
-
-    // 15 Cozy Tudor cottages encircling the spring & lane
-    const svHouses = [
-      [-26, -24, 0.7, 8.0, 6.4, 'terracotta', true, true],
-      [-34, -4, 1.5, 7.6, 6.2, 'terracotta', false, false],
-      [-28, 18, 2.2, 8.2, 6.5, 'teal', true, false],
-      [-14, 34, 2.9, 7.8, 6.2, 'terracotta', true, true],
-      [8, 36, -2.8, 8.6, 6.8, 'terracotta', false, false],
-      [26, 28, -2.2, 8.0, 6.4, 'teal', true, false],
-      [34, 10, -1.6, 8.4, 6.6, 'terracotta', true, true],
-      [32, -12, -1.2, 7.6, 6.0, 'terracotta', false, false],
-      [22, -28, -0.6, 8.2, 6.6, 'teal', true, false],
-      [4, -36, 0.1, 9.0, 7.0, 'terracotta', true, true, true],
-      [-16, -40, 0.4, 7.8, 6.4, 'terracotta', false, false],
-      [18, 12, -1.8, 7.2, 5.8, 'terracotta', true, false],
-      [-16, -12, 0.9, 7.4, 6.0, 'teal', true, false],
-      [4, -18, 0.2, 7.4, 5.8, 'terracotta', false, false],
-      [-44, 10, 1.6, 7.6, 6.0, 'terracotta', true, false],
-    ];
-    for (const [ox, oz, rot, w, d, roof, lit, smoke, twoStory] of svHouses) {
-      addTudorHouse(v.x + ox, v.z + oz, rot, { w, d, h: 4.8, roof, lit, smoke, twoStory, yBase: vy });
-    }
-
-    // Small spinning village windmill on eastern rise
-    addWindmill(v.x + 44, v.z - 22, -0.8, 0.72, 0.6, vy);
-
-    // Vegetable & Pumpkin Patch
-    const patchBed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16, 0.35, 10)), matSoil);
-    patchBed.position.set(v.x + 22, vy + 0.12, v.z + 40);
-    zoneSpringvale.group.add(patchBed);
-    for (let px = -6; px <= 6; px += 3) {
-      for (let pz = -3; pz <= 3; pz += 3) {
-        zoneSpringvale.pumpkins.push({ x: v.x + 22 + px, y: vy + 0.65, z: v.z + 40 + pz });
-      }
-    }
-
-    addMarketStall(zoneSpringvale, v.x + 6, vy, v.z + 16, 0.4, 2);
-    addMarketStall(zoneSpringvale, v.x + 22, vy, v.z - 2, -1.1, 0);
-    zoneSpringvale.lamps.push({ x: v.x + 6, y: vy, z: v.z - 4 }, { x: v.x + 14, y: vy, z: v.z + 10 }, { x: v.x - 12, y: vy, z: v.z + 10 });
-    zoneSpringvale.barrels.push({ x: v.x + 16, y: vy, z: v.z + 4 }, { x: v.x + 17, y: vy, z: v.z + 3 });
-
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      if (Math.abs(a - Math.PI * 1.15) < 0.45) continue;
-      zoneSpringvale.fences.push({ x: v.x + Math.sin(a) * 54, y: vy, z: v.z + Math.cos(a) * 54, rotY: a });
-    }
-  }
-
-  // =========================================================================
-  // 8. SATELLITE VILLAGE 2: TRANG TRẠI NHO HOÀNG HÔN (DAWN WINERY) — 18 VINEYARD ROWS
-  // =========================================================================
-  {
-    const v = VILLAGES[1];
-    const vy = v.targetHeight;
-
-    addTudorHouse(v.x, v.z - 14, 0.35, { w: 20.0, d: 13.0, h: 8.5, roof: 'burgundy', twoStory: true, lit: true, smoke: true, yBase: vy });
-    addTudorHouse(v.x - 28, v.z - 6, 0.55, { w: 11.5, d: 8.4, h: 6.0, roof: 'terracotta', lit: true, yBase: vy });
-    addTudorHouse(v.x + 28, v.z - 18, -0.35, { w: 11.2, d: 8.2, h: 6.0, roof: 'burgundy', lit: false, yBase: vy });
-
-    // 18 neat parallel rows of InstancedMesh Grapevine Trellises (`alphaTest: 0.5`)!
-    for (let row = 0; row < 9; row++) {
-      const rz = v.z + 6 + row * 5.8;
-      for (let col = -5; col <= 5; col++) {
-        if (col === 0) continue; // Sunny central vineyard avenue
-        zoneWinery.vines.push({ x: v.x + col * 4.4, y: vy, z: rz, rotY: 0.05 });
-      }
-    }
-
-    for (let bx = 0; bx < 6; bx++) {
-      zoneWinery.barrels.push({ x: v.x + 16 + bx * 1.4, y: vy, z: v.z - 2 });
-      zoneWinery.barrels.push({ x: v.x + 16 + bx * 1.4, y: vy, z: v.z - 0.3 });
-    }
-    zoneWinery.crates.push({ x: v.x - 16, y: vy, z: v.z + 2 }, { x: v.x - 17.5, y: vy, z: v.z + 2.8 });
-    zoneWinery.lamps.push({ x: v.x - 9, y: vy, z: v.z + 4 }, { x: v.x + 9, y: vy, z: v.z + 4 }, { x: v.x, y: vy, z: v.z + 52 });
-    zoneWinery.flowers.push({ x: v.x - 7, y: vy, z: v.z - 2 }, { x: v.x + 7, y: vy, z: v.z - 2 });
-
-    // Wooden lakeside dock extending into Cider Lake
-    if (v.dock) {
-      const dock = new THREE.Group();
-      dock.position.set(v.dock.x, 1.1, v.dock.z);
-      dock.rotation.y = v.dock.rotY;
-      dock.add(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 0.45, 22.0)), matWoodDark));
-      const pileGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 8.5, 6));
-      for (const sx of [-2.0, 2.0]) {
-        for (const sz of [-9, 0, 9]) {
-          const p = new THREE.Mesh(pileGeo, matBarrel);
-          p.position.set(sx, -3.5, sz);
-          dock.add(p);
-        }
-      }
-      silhouetteGroup.add(dock);
-      zoneWinery.lamps.push({ x: v.dock.x, y: 1.4, z: v.dock.z });
-    }
-  }
-
-  // =========================================================================
-  // 9. SATELLITE VILLAGE 3: THỊ TRẤN TRẠM GÁC & CHỢ NGÃ BA — 7 COTTAGES + INN
-  // =========================================================================
-  {
-    const v = VILLAGES[2];
-    const vy = v.targetHeight;
-
-    // Arched stone crossroads toll gate + watchtower
-    const gGroup = new THREE.Group();
-    gGroup.position.set(v.x - 4, vy, v.z - 10);
+    const sideRailLen = Math.abs(CATHEDRAL_PROMONTORY_LOCAL[0].lz - CATHEDRAL_PROMONTORY_LOCAL[2].lz);
+    const sideRailMidZ = (CATHEDRAL_PROMONTORY_LOCAL[0].lz + CATHEDRAL_PROMONTORY_LOCAL[2].lz) * 0.5;
     for (const side of [-1, 1]) {
-      const pier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.0, 12.2, 4.4)), matStone);
-      pier.position.set(side * 7.2, 5.5, 0);
-      gGroup.add(pier);
-    }
-    const archTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(18.6, 3.2, 4.0)), matStoneDark);
-    archTop.position.set(0, 10.6, 0);
-    gGroup.add(archTop);
-    silhouetteGroup.add(gGroup);
-    addBanner(v.x - 11.2, vy + 9.2, v.z - 7.6, 0, 1.15);
-    addBanner(v.x + 3.2, vy + 9.2, v.z - 7.6, 0, 1.15);
-
-    addWatchtower(v.x - 24, vy, v.z - 18, 5.2, 18.5, 9.5);
-
-    // Large roadside Inn + 7 cottages
-    addTudorHouse(v.x + 22, v.z + 8, -1.25, { w: 13.5, d: 9.2, h: 6.4, roof: 'terracotta', twoStory: true, lit: true, smoke: true, yBase: vy });
-    const wpHouses = [
-      [-20, 14, 0.9, 'teal', true],
-      [20, -18, -0.8, 'terracotta', false],
-      [-6, 26, 2.8, 'terracotta', true],
-      [12, 32, -2.5, 'teal', true],
-      [-32, -2, 1.4, 'terracotta', false],
-      [34, -8, -1.3, 'terracotta', true],
-      [30, 26, -2.0, 'burgundy', true],
-    ];
-    for (const [ox, oz, rot, roof, lit] of wpHouses) {
-      addTudorHouse(v.x + ox, v.z + oz, rot, { w: 8.2, d: 6.6, h: 4.9, roof, lit, yBase: vy });
+      const sideRail = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(1.5, 1.8, sideRailLen), 1.5, 1.8, sideRailLen, UV_TILE_WALL_STONE)), matStoneTrim);
+      sideRail.position.set(side * (promHalfW - 0.8), cathY + 0.9, sideRailMidZ);
+      cityRoot.add(sideRail);
     }
 
-    addMarketStall(zoneWatchpost, v.x + 10, vy, v.z + 2, -1.4, 1);
-    addMarketStall(zoneWatchpost, v.x - 10, vy, v.z + 2, 1.4, 0);
-    addMarketStall(zoneWatchpost, v.x + 8, vy, v.z + 16, -0.8, 2);
-    zoneWatchpost.lamps.push({ x: v.x - 7, y: vy, z: v.z + 8 }, { x: v.x + 7, y: vy, z: v.z + 8 });
-    zoneWatchpost.barrels.push({ x: v.x + 14, y: vy, z: v.z - 2 });
-    zoneWatchpost.crates.push({ x: v.x + 14.5, y: vy, z: v.z - 4.2 });
+    cityRoot.add(cat);
   }
+
+  // Sections 6–9 (Windrise Great Banyan, Springvale, Dawn Winery, Watchpost Checkpoint)
+  // are now owned exclusively by `src/giantBanyan.js` and `src/exteriorArchitecture.js`
+  // to eliminate duplicate overlapping geometry.
+  void zoneWindrise;
+  void zoneSpringvale;
+  void zoneWinery;
+  void zoneWatchpost;
+  void VILLAGES;
+  void WINDRISE_TREE;
+  void addTudorHouse;
+  void addMarketStall;
+  void addWatchtower;
 
   // =========================================================================
   // 10. INSTANCED BATCHING (Global Silhouettes + Per-Zone Micro-Prop LOD!)
@@ -2094,8 +1794,8 @@ export function createArchitectureSystem(textures, seed = 4207) {
   // InstancedMesh batching for ALL 4-tier fortress wall details & outer foliage!
   // -------------------------------------------------------------------------
   if (wallButtressRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(2.1, 1.0, 1.65));
-    applyVerticalAO(geo, 0.62, 0.90);
+    const geo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(2.8, 1.0, 2.2), 2.8, 10.0, 2.2, UV_TILE_WALL_STONE));
+    applyVerticalAO(geo, 0.78, 0.96);
     const im = new THREE.InstancedMesh(geo, matWallStoneAO, wallButtressRecords.length);
     for (let i = 0; i < wallButtressRecords.length; i++) {
       const b = wallButtressRecords[i];
@@ -2106,11 +1806,11 @@ export function createArchitectureSystem(textures, seed = 4207) {
       im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(im);
+    cityRoot.add(im);
   }
 
   if (wallArrowSlitRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(0.55, 2.8, 0.25));
+    const geo = trackGeo(new THREE.BoxGeometry(0.75, 3.6, 0.3));
     const im = new THREE.InstancedMesh(geo, matDarkRecess, wallArrowSlitRecords.length);
     for (let i = 0; i < wallArrowSlitRecords.length; i++) {
       const a = wallArrowSlitRecords[i];
@@ -2121,12 +1821,12 @@ export function createArchitectureSystem(textures, seed = 4207) {
       im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(im);
+    cityRoot.add(im);
   }
 
   if (wallCorbelRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(0.52, 0.85, 0.92));
-    applyVerticalAO(geo, 0.56, 0.92);
+    const geo = trackGeo(new THREE.BoxGeometry(0.75, 1.15, 1.25));
+    applyVerticalAO(geo, 0.76, 0.96);
     const im = new THREE.InstancedMesh(geo, matWallStoneAO, wallCorbelRecords.length);
     for (let i = 0; i < wallCorbelRecords.length; i++) {
       const c = wallCorbelRecords[i];
@@ -2137,11 +1837,11 @@ export function createArchitectureSystem(textures, seed = 4207) {
       im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(im);
+    cityRoot.add(im);
   }
 
   if (wallMachSlotRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(0.68, 0.62, 0.45));
+    const geo = trackGeo(new THREE.BoxGeometry(0.92, 0.85, 0.55));
     const im = new THREE.InstancedMesh(geo, matDarkRecess, wallMachSlotRecords.length);
     for (let i = 0; i < wallMachSlotRecords.length; i++) {
       const m = wallMachSlotRecords[i];
@@ -2152,12 +1852,12 @@ export function createArchitectureSystem(textures, seed = 4207) {
       im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(im);
+    cityRoot.add(im);
   }
 
   if (wallMerlonRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(1.95, 1.8, 1.38));
-    applyVerticalAO(geo, 0.78, 1.0);
+    const geo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(2.6, 2.2, 1.75), 2.6, 2.2, 1.75, UV_TILE_WALL_STONE));
+    applyVerticalAO(geo, 0.84, 1.0);
     const im = new THREE.InstancedMesh(geo, matWallStoneAO, wallMerlonRecords.length);
     for (let i = 0; i < wallMerlonRecords.length; i++) {
       const m = wallMerlonRecords[i];
@@ -2168,12 +1868,12 @@ export function createArchitectureSystem(textures, seed = 4207) {
       im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(im);
+    cityRoot.add(im);
   }
 
   // InstancedMesh Multi-Story Wooden Scaffolding (poles + plank decks)
   if (scaffoldPoleRecords.length > 0) {
-    const pGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 1.0, 5));
+    const pGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.28, 1.0, 5));
     const pIM = new THREE.InstancedMesh(pGeo, matScaffoldWood, scaffoldPoleRecords.length);
     for (let i = 0; i < scaffoldPoleRecords.length; i++) {
       const p = scaffoldPoleRecords[i];
@@ -2184,10 +1884,10 @@ export function createArchitectureSystem(textures, seed = 4207) {
       pIM.setMatrixAt(i, dummy.matrix);
     }
     pIM.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(pIM);
+    cityRoot.add(pIM);
   }
   if (scaffoldDeckRecords.length > 0) {
-    const dGeo = trackGeo(new THREE.BoxGeometry(1.0, 0.28, 1.0));
+    const dGeo = trackGeo(new THREE.BoxGeometry(1.0, 0.34, 1.0));
     const dIM = new THREE.InstancedMesh(dGeo, matWoodDark, scaffoldDeckRecords.length);
     for (let i = 0; i < scaffoldDeckRecords.length; i++) {
       const d = scaffoldDeckRecords[i];
@@ -2198,12 +1898,12 @@ export function createArchitectureSystem(textures, seed = 4207) {
       dIM.setMatrixAt(i, dummy.matrix);
     }
     dIM.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(dIM);
+    cityRoot.add(dIM);
   }
 
   // InstancedMesh Curved Stone Colonnade Pillars around Tier 3 Cathedral Plaza
   if (colonnadePillarRecords.length > 0) {
-    const cGeo = trackGeo(new THREE.CylinderGeometry(0.75, 0.9, 7.6, 8));
+    const cGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(1.05, 1.25, 8.8, 8), 1.15, 8.8, UV_TILE_WALL_STONE));
     const cIM = new THREE.InstancedMesh(cGeo, matStone, colonnadePillarRecords.length);
     for (let i = 0; i < colonnadePillarRecords.length; i++) {
       const c = colonnadePillarRecords[i];
@@ -2214,11 +1914,11 @@ export function createArchitectureSystem(textures, seed = 4207) {
       cIM.setMatrixAt(i, dummy.matrix);
     }
     cIM.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(cIM);
+    cityRoot.add(cIM);
   }
 
   if (wallCapstoneRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(2.28, 0.34, 1.62));
+    const geo = trackGeo(new THREE.BoxGeometry(3.0, 0.42, 2.05));
     const im = new THREE.InstancedMesh(geo, matStoneTrim, wallCapstoneRecords.length);
     for (let i = 0; i < wallCapstoneRecords.length; i++) {
       const c = wallCapstoneRecords[i];
@@ -2229,7 +1929,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
       im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(im);
+    cityRoot.add(im);
   }
 
   // Outer-wall lush green trees (trunk + star pixel leaf cluster), bushes & mossy boulders
@@ -2260,7 +1960,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
     }
     tIM.instanceMatrix.needsUpdate = true;
     cIM.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(tIM, cIM);
+    cityRoot.add(tIM, cIM);
   }
 
   if (outerBushRecords.length > 0) {
@@ -2282,7 +1982,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
       bIM.setMatrixAt(i, dummy.matrix);
     }
     bIM.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(bIM);
+    cityRoot.add(bIM);
   }
 
   if (outerBoulderRecords.length > 0) {
@@ -2297,7 +1997,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
       rIM.setMatrixAt(i, dummy.matrix);
     }
     rIM.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(rIM);
+    cityRoot.add(rIM);
   }
 
   if (parapetRecords.length > 0) {
@@ -2312,7 +2012,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
       im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
-    silhouetteGroup.add(im);
+    cityRoot.add(im);
   }
   void battlementRecords;
 
@@ -2424,6 +2124,21 @@ export function createArchitectureSystem(textures, seed = 4207) {
     im.instanceMatrix.needsUpdate = true;
     silhouetteGroup.add(im);
   }
+  if (cityBlobShadowRecords.length > 0) {
+    const geo = trackGeo(new THREE.PlaneGeometry(2, 2));
+    geo.rotateX(-Math.PI * 0.5);
+    const im = new THREE.InstancedMesh(geo, matBlobShadow, cityBlobShadowRecords.length);
+    for (let i = 0; i < cityBlobShadowRecords.length; i++) {
+      const s = cityBlobShadowRecords[i];
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(s.rx, 1, s.rz);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    cityRoot.add(im);
+  }
 
   // Rising white pixel chimney smoke cubes (1 InstancedMesh!)
   if (chimneyOrigins.length > 0) {
@@ -2440,6 +2155,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
   }
 
   function syncAtmosphere(preset, windStrength) {
+    cityInterior.syncAtmosphere(preset, windStrength);
     matBanner.uniforms.uWindStrength.value = windStrength;
     matBanner.uniforms.uFogColor.value.copy(preset.fogColor);
     matBanner.uniforms.uFogDensity.value = preset.fogDensity;
@@ -2471,6 +2187,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
   }
 
   function update(elapsedTime, windStrength, camPos) {
+    cityInterior.update(elapsedTime, windStrength, camPos);
     for (let i = 0; i < animatedWindmills.length; i++) {
       const wm = animatedWindmills[i];
       wm.hub.rotation.z = wm.phase + elapsedTime * wm.speed * (0.45 + 0.55 * windStrength);
@@ -2508,28 +2225,46 @@ export function createArchitectureSystem(textures, seed = 4207) {
       smokeIM.instanceMatrix.needsUpdate = true;
     }
 
-    // Per-zone micro-prop LOD toggle (PROP_LOD_RADIUS = 260m from zone rim!)
+    // Per-zone micro-prop LOD toggle (PROP_LOD_RADIUS = 280m from zone rim!)
     if (camPos) {
       for (let i = 0; i < microZones.length; i++) {
         const z = microZones[i];
         const d = Math.hypot(camPos.x - z.x, camPos.z - z.z);
         z.group.visible = d < PROP_LOD_RADIUS + z.radius;
       }
+      const dCity = Math.hypot(camPos.x - CITY_WORLD_CENTER.x, camPos.z - CITY_WORLD_CENTER.z);
+      cityGround.microGroup.visible = dCity < PROP_LOD_RADIUS + 200;
     }
   }
 
   function dispose() {
+    cityGround.dispose();
+    cityInterior.dispose();
     for (const d of disposables) d.dispose();
   }
 
   return {
     group: root,
+    cityRoot,
     syncAtmosphere,
     update,
     dispose,
+    getValidationData: () => ({
+      totalHouses: cityInterior.buildingCount,
+      cityTrees: cityInterior.treeCount,
+      planters: cityInterior.planterCount,
+      lampPositions: cityInterior.lampPositions,
+      parks: cityGround.parkCount,
+      stairs: cityGround.stairCount,
+      totalTowers: totalTowerCount,
+      crownedTowers: crownedTowerCount,
+      flatTopTowers: totalTowerCount - crownedTowerCount,
+    }),
     getCounts: () => ({
       windmills: animatedWindmills.length,
       battlements: wallMerlonRecords.length,
+      cityBuildings: cityInterior.buildingCount,
+      flatTopTowers: totalTowerCount - crownedTowerCount,
     }),
   };
 }

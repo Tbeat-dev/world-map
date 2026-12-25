@@ -90,6 +90,8 @@ export function createFoliageMaterial(map, variant = 'oak') {
   const isSnow = variant === 'pineSnow';
   const isAutumnGold = variant === 'autumnGold';
   const isAutumnRed = variant === 'autumnRed';
+  const isMidBanyan = variant === 'midBanyan';
+  const isBlossom = variant === 'blossom';
 
   const shade = isSnow
     ? '#1f494f'
@@ -99,9 +101,13 @@ export function createFoliageMaterial(map, variant = 'oak') {
         ? '#591e1a'
         : isAutumnGold
           ? '#753915'
-          : isLandmark
-            ? '#24603f'
-            : '#174b41';
+          : isBlossom
+            ? '#8f4a62'
+            : isMidBanyan
+              ? '#174036'
+              : isLandmark
+                ? '#24603f'
+                : '#174b41';
   const mid = isSnow
     ? '#3d786b'
     : isPine
@@ -110,9 +116,13 @@ export function createFoliageMaterial(map, variant = 'oak') {
         ? '#bf4220'
         : isAutumnGold
           ? '#d68922'
-          : isLandmark
-            ? '#6eb539'
-            : '#409442';
+          : isBlossom
+            ? '#df8fa6'
+            : isMidBanyan
+              ? '#2e7d47'
+              : isLandmark
+                ? '#6eb539'
+                : '#409442';
   const sun = isSnow
     ? '#eff6fc'
     : isPine
@@ -121,9 +131,13 @@ export function createFoliageMaterial(map, variant = 'oak') {
         ? '#f28738'
         : isAutumnGold
           ? '#f8d852'
-          : isLandmark
-            ? '#e3e050'
-            : '#aad445';
+          : isBlossom
+            ? '#ffebf0'
+            : isMidBanyan
+              ? '#7bc257'
+              : isLandmark
+                ? '#e3e050'
+                : '#aad445';
 
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -142,7 +156,7 @@ export function createFoliageMaterial(map, variant = 'oak') {
       uMidTint: { value: new THREE.Color(mid) },
       uSunTint: { value: new THREE.Color(sun) },
       uIsPine: { value: isPine ? 1.0 : 0.0 },
-      uPreserveBright: { value: isSnow || isLandmark ? 1.0 : 0.0 },
+      uPreserveBright: { value: isSnow || isLandmark || isBlossom ? 1.0 : 0.0 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aCanopyCenter;
@@ -505,8 +519,18 @@ export function buildBroadleafSkeleton(tree, woodParts, isLandmark) {
 
     lobes.push({
       center: endPt.clone().add(new THREE.Vector3(0, isLandmark ? 0.55 : 0.45 * s, 0)),
-      radius: (isLandmark ? 3.05 : 1.78 * s) * (0.9 + rng() * 0.25),
+      radius: (isLandmark ? 3.05 : tree.type === 'midBanyan' ? 2.25 * s : 1.78 * s) * (0.9 + rng() * 0.25),
     });
+
+    // Mid-size banyan trees drop 4–6 slender aerial prop roots from wide horizontal limbs
+    if (tree.type === 'midBanyan') {
+      const aRootX = endPt.x * 0.72 + tree.x * 0.28;
+      const aRootZ = endPt.z * 0.72 + tree.z * 0.28;
+      const gY = getTerrainHeight(aRootX, aRootZ);
+      const aStart = new THREE.Vector3(aRootX, endPt.y - 0.15 * s, aRootZ);
+      const aEnd = new THREE.Vector3(aRootX + (rng() - 0.5) * 0.35 * s, gY - 0.4, aRootZ + (rng() - 0.5) * 0.35 * s);
+      woodParts.push(buildTaperedBranch([aStart, aEnd], [0.11 * s, 0.09 * s], 4, 0.5, tree.y));
+    }
   }
 
   const apexCenter = crownBase.clone().add(

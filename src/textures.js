@@ -1247,41 +1247,34 @@ function createWindmillSailTexture() {
   const h = 64;
   const { canvas, ctx } = makePixelCanvas(w, h);
 
-  // Bright warm cream woven linen canvas stretched cleanly across the entire sail
-  ctx.fillStyle = '#fdf7e7';
+  // Solid luminous cream-white woven linen canvas (opaque, zero dark grid holes from afar!)
+  ctx.fillStyle = '#fff9ea';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle woven linen cloth horizontal & vertical shading
-  for (let y = 0; y < h; y += 2) {
-    ctx.fillStyle = y % 4 === 0 ? '#f5ebd1' : '#fffaf0';
+  // Very soft horizontal woven linen texture so the cloth reads rich without flickering
+  for (let y = 0; y < h; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? '#f7eed7' : '#fffcf3';
     ctx.fillRect(0, y, w, 1);
   }
-  for (let x = 0; x < w; x += 4) {
-    ctx.fillStyle = 'rgba(218, 200, 162, 0.28)';
-    ctx.fillRect(x, 0, 1, h);
+  // Subtle sunlit sheen down the center of the sail panel
+  ctx.fillStyle = '#fffdf7';
+  ctx.fillRect(6, 2, w - 12, h - 4);
+  for (let y = 8; y < h - 4; y += 12) {
+    ctx.fillStyle = 'rgba(210, 192, 155, 0.28)';
+    ctx.fillRect(2, y, w - 4, 1);
   }
 
-  // Cheerful Mondstadt teal decorative cloth trim stripes
-  ctx.fillStyle = '#53a5b0';
-  ctx.fillRect(2, 0, 2, h);
-  ctx.fillRect(w - 4, 0, 2, h);
-
-  // Crisp slim brown timber lattice frame & rungs (never heavy dark holes!)
+  // Slender warm-brown wooden frame ONLY around outer edges
   ctx.fillStyle = '#734b2e';
-  ctx.fillRect(0, 0, 2, h);
-  ctx.fillRect(w - 2, 0, 2, h);
-  ctx.fillRect(15, 0, 2, h);
-  for (let y = 0; y < h; y += 8) {
-    ctx.fillRect(0, y, w, 1);
-  }
-  ctx.fillRect(0, h - 2, w, 2);
+  ctx.fillRect(0, 0, 2, h);      // Left edge frame
+  ctx.fillRect(w - 2, 0, 2, h);  // Right edge frame
+  ctx.fillRect(0, 0, w, 2);      // Inner bottom edge
+  ctx.fillRect(0, h - 2, w, 2);  // Outer tip edge
 
-  // Bright stitched highlight along outer edges of each cloth pane
-  ctx.fillStyle = '#ffffff';
-  for (let y = 2; y < h - 2; y += 8) {
-    ctx.fillRect(4, y, 10, 1);
-    ctx.fillRect(18, y, 9, 1);
-  }
+  // Subtle cream-gold inner highlight seam along frame
+  ctx.fillStyle = '#d9c39b';
+  ctx.fillRect(2, 2, 1, h - 4);
+  ctx.fillRect(w - 3, 2, 1, h - 4);
 
   return finalizeTexture(canvas, { color: true, repeat: false });
 }
@@ -1470,18 +1463,20 @@ function createBannerCrimsonTexture() {
     for (let x = 1; x < w - 1; x++) {
       if (y > 28 && Math.abs(x - 7.5) < notch) continue;
       if (x === 1 || x === w - 2 || y === 0 || y === 1) {
-        px(ctx, x, y, y === 0 ? '#f7dfa0' : '#dec06f');
+        px(ctx, x, y, y === 0 ? '#ffeaa6' : '#f0ca62');
       } else if (x === 2 || x === w - 3) {
-        px(ctx, x, y, '#6e161b');
+        px(ctx, x, y, '#540d12');
       } else {
-        px(ctx, x, y, y % 2 === 0 ? '#9e2329' : '#8d1e24');
+        // High-contrast rich royal crimson with subtle fabric pleat striping
+        const pleat = x === 6 || x === 9 ? '#d42c33' : y % 2 === 0 ? '#bf2229' : '#a81920';
+        px(ctx, x, y, pleat);
       }
     }
   }
 
-  // Stylized gold-and-cream wind-crest emblem
-  const gold = '#f0d484';
-  const cream = '#faf4e1';
+  // High-contrast gold-and-ivory wind-crest emblem
+  const gold = '#ffe07d';
+  const cream = '#fff9eb';
   px(ctx, 7, 5, gold, 2, 2);
   px(ctx, 7, 8, cream, 2, 16);
   px(ctx, 5, 10, gold, 2, 3);
@@ -1521,10 +1516,822 @@ function createTudorWindowEmissiveTexture() {
 }
 
 /**
+ * 6l. Warm-grey fitted boulder/ashlar ground-floor masonry (64x64) for house stone bases.
+ */
+function createStoneBaseTexture() {
+  const size = 64;
+  const { canvas, ctx } = makePixelCanvas(size, size);
+  const rng = createRng(21041);
+
+  ctx.fillStyle = '#5e5b54';
+  ctx.fillRect(0, 0, size, size);
+
+  const tones = ['#a9a295', '#9d9689', '#b5aea1', '#90897d', '#a29b8e', '#b9b1a3'];
+  const rows = [
+    { y: 0, h: 10, offset: 0 },
+    { y: 10, h: 11, offset: 7 },
+    { y: 21, h: 10, offset: 3 },
+    { y: 31, h: 11, offset: 9 },
+    { y: 42, h: 11, offset: 4 },
+    { y: 53, h: 11, offset: 11 },
+  ];
+
+  for (const r of rows) {
+    let x = -r.offset;
+    while (x < size) {
+      const w = 11 + Math.floor(rng() * 8);
+      const tone = tones[Math.floor(rng() * tones.length)];
+      ctx.fillStyle = tone;
+      ctx.fillRect(x + 1, r.y + 1, w - 1, r.h - 1);
+      // Warm sunlit top bevel
+      ctx.fillStyle = '#cbc3b4';
+      ctx.fillRect(x + 1, r.y + 1, w - 1, 1);
+      // Crisp dark mortar shadow underside
+      ctx.fillStyle = '#6f695f';
+      ctx.fillRect(x + 1, r.y + r.h - 1, w - 1, 1);
+      ctx.fillStyle = '#847e73';
+      ctx.fillRect(x + 1, r.y + 2, 1, r.h - 3);
+      x += w;
+    }
+  }
+  for (let i = 0; i < 150; i++) {
+    px(ctx, Math.floor(rng() * size), Math.floor(rng() * size), rng() > 0.5 ? '#c4bca9' : '#787268');
+  }
+  // Faint base moss flecks along bottom edge
+  for (let i = 0; i < 36; i++) {
+    const mx = Math.floor(rng() * size);
+    const my = 52 + Math.floor(rng() * 12);
+    px(ctx, mx, my, rng() > 0.45 ? '#55704a' : '#3f5938');
+  }
+  return finalizeTexture(canvas, { color: true, repeat: true });
+}
+
+/**
+ * 6m. Crisp bright cream stucco + dark-brown Tudor timber frame walls (32x32, 3 variants):
+ * 'plain' (structural stucco/beams), 'window' (blue-teal or brown shutters), 'lit' (warm candlelit glow).
+ */
+function createCrispTudorWallTexture(variant = 'plain', seed = 31001) {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  const rng = createRng(seed);
+
+  // Bright warm cream plaster
+  ctx.fillStyle = '#f3ebd8';
+  ctx.fillRect(0, 0, 32, 32);
+  const plaster = ['#ebe1ca', '#f8f3e6', '#e4d9be', '#efe6d0'];
+  for (let i = 0; i < 130; i++) {
+    px(ctx, Math.floor(rng() * 32), Math.floor(rng() * 32), plaster[Math.floor(rng() * plaster.length)]);
+  }
+
+  const timberDark = '#3f2718';
+  const timberMain = '#5b3a24';
+  const timberEdge = '#734d32';
+
+  // Crisp perimeter frame beams
+  ctx.fillStyle = timberMain;
+  ctx.fillRect(0, 0, 32, 3);
+  ctx.fillRect(0, 29, 32, 3);
+  ctx.fillRect(0, 0, 3, 32);
+  ctx.fillRect(29, 0, 3, 32);
+  // Subtle dark shadow bevel & warm highlight on beams
+  ctx.fillStyle = timberDark;
+  ctx.fillRect(0, 2, 32, 1);
+  ctx.fillRect(2, 0, 1, 32);
+  ctx.fillStyle = timberEdge;
+  ctx.fillRect(0, 0, 32, 1);
+  ctx.fillRect(0, 29, 32, 1);
+
+  if (variant === 'plain') {
+    // Classic European diagonal X-bracing + center vertical stud
+    ctx.fillStyle = timberMain;
+    ctx.fillRect(15, 0, 2, 32);
+    ctx.fillRect(0, 15, 32, 2);
+    for (let i = 0; i < 13; i++) {
+      px(ctx, 3 + i, 15 - i, timberMain, 2, 1);
+      px(ctx, 27 - i, 15 - i, timberMain, 2, 1);
+      px(ctx, 3 + i, 17 + i, timberEdge, 2, 1);
+      px(ctx, 27 - i, 17 + i, timberEdge, 2, 1);
+    }
+    ctx.fillStyle = timberDark;
+    ctx.fillRect(0, 16, 32, 1);
+  } else {
+    // Lower rail & corner diagonal braces framing the window
+    ctx.fillStyle = timberMain;
+    ctx.fillRect(0, 22, 32, 2);
+    ctx.fillStyle = timberDark;
+    ctx.fillRect(0, 23, 32, 1);
+    for (let i = 0; i < 6; i++) {
+      px(ctx, 3 + i, 24 + i, timberMain, 2, 1);
+      px(ctx, 27 - i, 24 + i, timberMain, 2, 1);
+    }
+
+    // Shutters: warm walnut-brown for 'lit', crisp teal-blue for 'window'
+    const shMain = variant === 'lit' ? '#6d472c' : '#356c78';
+    const shHi = variant === 'lit' ? '#8c5f3d' : '#4f8f9c';
+    const shLo = variant === 'lit' ? '#4a2e1b' : '#244a54';
+    ctx.fillStyle = shMain;
+    ctx.fillRect(6, 5, 4, 15);
+    ctx.fillRect(22, 5, 4, 15);
+    ctx.fillStyle = shHi;
+    ctx.fillRect(7, 6, 2, 13);
+    ctx.fillRect(23, 6, 2, 13);
+    ctx.fillStyle = shLo;
+    for (let wy = 7; wy <= 18; wy += 3) {
+      ctx.fillRect(6, wy, 4, 1);
+      ctx.fillRect(22, wy, 4, 1);
+    }
+
+    // Outer window casing
+    ctx.fillStyle = timberDark;
+    ctx.fillRect(10, 4, 12, 17);
+    if (variant === 'lit') {
+      // Rich warm amber glowing interior window glass (matches emissive mask)
+      ctx.fillStyle = '#ffbe4f';
+      ctx.fillRect(11, 5, 10, 14);
+      ctx.fillStyle = '#fff3bf';
+      ctx.fillRect(12, 6, 3, 5);
+      ctx.fillRect(17, 6, 3, 5);
+      ctx.fillStyle = '#f29a2e';
+      ctx.fillRect(11, 14, 10, 5);
+    } else {
+      // Crisp cool sky-tinted paned glass
+      ctx.fillStyle = '#477694';
+      ctx.fillRect(11, 5, 10, 14);
+      ctx.fillStyle = '#8ec1db';
+      ctx.fillRect(12, 6, 3, 5);
+      ctx.fillRect(17, 6, 2, 4);
+      ctx.fillStyle = '#33556d';
+      ctx.fillRect(11, 14, 10, 5);
+    }
+    // Cross mullions
+    ctx.fillStyle = timberDark;
+    ctx.fillRect(15, 5, 2, 14);
+    ctx.fillRect(11, 11, 10, 2);
+
+    // Timber sill lip
+    ctx.fillStyle = '#4b311e';
+    ctx.fillRect(9, 20, 14, 2);
+    ctx.fillStyle = '#785236';
+    ctx.fillRect(9, 20, 14, 1);
+  }
+
+  return finalizeTexture(canvas, { color: true, repeat: true });
+}
+
+function createCrispTudorLitEmissiveTexture() {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 32, 32);
+  ctx.fillStyle = '#ffb842';
+  ctx.fillRect(11, 5, 10, 14);
+  ctx.fillStyle = '#fff4c4';
+  ctx.fillRect(12, 6, 3, 5);
+  ctx.fillRect(17, 6, 3, 5);
+  ctx.fillStyle = '#ed9426';
+  ctx.fillRect(11, 14, 10, 5);
+  // Mask mullions
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(15, 5, 2, 14);
+  ctx.fillRect(11, 11, 10, 2);
+  return finalizeTexture(canvas, { color: true, repeat: true });
+}
+
+/**
+ * 6n. Asymmetric climbing ivy cluster decal on TRANSPARENT background (32x32, alphaTest: 0.5).
+ * Designed to stick lightly on one corner/edge of a Tudor facade without turning walls solid green!
+ */
+function createIvyDecalTexture(seed = 33107) {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  ctx.clearRect(0, 0, 32, 32);
+  const rng = createRng(seed);
+
+  const greens = ['#1f4d28', '#2e6e35', '#468f41', '#67b04c', '#88c95a'];
+  // Woody stem vines curving upward from bottom-left corner
+  ctx.fillStyle = '#4f3a25';
+  for (let y = 31; y >= 5; y--) {
+    const vx = 3 + Math.floor(Math.sin(y * 0.25) * 3.5 + (31 - y) * 0.22);
+    px(ctx, vx, y, '#4f3a25', 1, 2);
+    if (y > 12) {
+      px(ctx, vx + 3 + Math.floor(Math.cos(y * 0.3) * 2), y, '#4a3521', 1, 1);
+    }
+  }
+  // Organic clustered ivy leaf clumps hugging left-to-top-left corner + trailing tendrils
+  const clusters = [
+    { cx: 5, cy: 26, r: 5.5 },
+    { cx: 7, cy: 19, r: 6.2 },
+    { cx: 11, cy: 14, r: 5.2 },
+    { cx: 6, cy: 10, r: 4.8 },
+    { cx: 14, cy: 8, r: 4.6 },
+    { cx: 19, cy: 6, r: 3.8 },
+    { cx: 24, cy: 5, r: 3.2 },
+    { cx: 13, cy: 24, r: 3.8 },
+  ];
+  for (const c of clusters) {
+    for (let i = 0; i < Math.floor(c.r * c.r * 1.45); i++) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.sqrt(rng()) * c.r;
+      const x = Math.round(c.cx + Math.cos(a) * d);
+      const y = Math.round(c.cy + Math.sin(a) * d);
+      if (x < 0 || x > 31 || y < 0 || y > 31) continue;
+      const shadeIdx = Math.min(4, Math.floor((1 - y / 34) * 2.2 + rng() * 2.8));
+      px(ctx, x, y, greens[shadeIdx], rng() > 0.55 ? 2 : 1, rng() > 0.65 ? 2 : 1);
+    }
+  }
+  // Tiny delicate white/pink blossoms sprinkled sparingly on the ivy
+  for (const [bx, by] of [[8, 17], [13, 9], [6, 25], [18, 7]]) {
+    px(ctx, bx, by, rng() > 0.5 ? '#fff2f4' : '#ffe680');
+  }
+
+  return finalizeTexture(canvas, { color: true, repeat: false });
+}
+
+/**
+ * 6o. Deep timber/wood plank texture (32x32) for tavern siding, doors, docks, and forge beams.
+ */
+function createDarkWoodPlankTexture() {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  const rng = createRng(34119);
+  ctx.fillStyle = '#472c1a';
+  ctx.fillRect(0, 0, 32, 32);
+  const tones = ['#5e3c25', '#52331f', '#6b452b', '#4d301d'];
+  for (let row = 0; row < 4; row++) {
+    const y0 = row * 8;
+    ctx.fillStyle = tones[row % tones.length];
+    ctx.fillRect(0, y0 + 1, 32, 6);
+    ctx.fillStyle = '#785033';
+    ctx.fillRect(0, y0 + 1, 32, 1);
+    ctx.fillStyle = '#331e11';
+    ctx.fillRect(0, y0 + 7, 32, 1);
+    const seamX = (row * 11 + 5) % 32;
+    ctx.fillRect(seamX, y0, 1, 8);
+  }
+  for (let i = 0; i < 60; i++) {
+    px(ctx, Math.floor(rng() * 32), Math.floor(rng() * 32), rng() > 0.5 ? '#754e32' : '#3a2315', 2, 1);
+  }
+  return finalizeTexture(canvas, { color: true, repeat: true });
+}
+
+/**
+ * 6p. Warm terracotta-red brick masonry (32x32) for chimneys & Blacksmith Forge hearth!
+ */
+function createBrickChimneyTexture() {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  const rng = createRng(35123);
+  ctx.fillStyle = '#6f655c';
+  ctx.fillRect(0, 0, 32, 32);
+  const bricks = ['#9e4c38', '#8d4130', '#ad5842', '#7e3929', '#a6513c'];
+  for (let row = 0; row < 8; row++) {
+    const y = row * 4;
+    const shift = (row % 2) * 4;
+    for (let x = -4; x < 36; x += 8) {
+      ctx.fillStyle = bricks[Math.floor(rng() * bricks.length)];
+      ctx.fillRect(x + shift + 1, y + 1, 7, 3);
+      px(ctx, x + shift + 1, y + 1, '#c46c54', 5, 1);
+    }
+  }
+  return finalizeTexture(canvas, { color: true, repeat: true });
+}
+
+/**
+ * 6q. Pixel-art hanging shop signs (32x32 transparent alphaTest: 0.5).
+ */
+function createHangingSignTexture(kind = 'blacksmith') {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  ctx.clearRect(0, 0, 32, 32);
+
+  // Ornamental wrought-iron rim & wooden hanging shield board
+  ctx.fillStyle = '#2f2924';
+  ctx.fillRect(4, 4, 24, 24);
+  ctx.fillStyle = '#d9b562';
+  ctx.fillRect(5, 5, 22, 22);
+  const bg = kind === 'blacksmith' ? '#2c3136' : kind === 'tavern' ? '#4a2e1d' : '#2d5940';
+  ctx.fillStyle = bg;
+  ctx.fillRect(7, 7, 18, 18);
+
+  if (kind === 'blacksmith') {
+    // Crisp iron anvil & warm glowing hammer spark
+    ctx.fillStyle = '#b4c0c9';
+    ctx.fillRect(9, 14, 14, 3);
+    ctx.fillRect(11, 17, 10, 2);
+    ctx.fillRect(13, 19, 6, 3);
+    ctx.fillRect(10, 22, 12, 2);
+    ctx.fillStyle = '#e6eff5';
+    ctx.fillRect(9, 14, 12, 1);
+    // Diagonal hammer + sparks
+    ctx.fillStyle = '#8f6239';
+    px(ctx, 18, 12, '#8f6239', 6, 2);
+    ctx.fillStyle = '#d0dce6';
+    px(ctx, 16, 9, '#d0dce6', 4, 4);
+    px(ctx, 12, 11, '#ffaa3b', 2, 2);
+  } else if (kind === 'tavern') {
+    // Foaming wooden beer mug / tankard
+    ctx.fillStyle = '#c9883a';
+    ctx.fillRect(11, 13, 9, 11);
+    ctx.fillStyle = '#e3ab52';
+    ctx.fillRect(12, 14, 3, 9);
+    // Mug iron bands
+    ctx.fillStyle = '#5c4b3c';
+    ctx.fillRect(11, 15, 9, 1);
+    ctx.fillRect(11, 21, 9, 1);
+    // Handle
+    ctx.fillStyle = '#8c5a2b';
+    ctx.fillRect(20, 15, 3, 7);
+    ctx.fillStyle = bg;
+    ctx.fillRect(20, 16, 2, 5);
+    // Frothy white foam crown
+    ctx.fillStyle = '#fff9eb';
+    ctx.fillRect(10, 10, 11, 4);
+    px(ctx, 11, 9, '#fff9eb', 8, 1);
+    px(ctx, 13, 14, '#fff2cc', 2, 2);
+  } else if (kind === 'food') {
+    // Crisp fork & knife emblem for Good Hunter cooking stall
+    ctx.fillStyle = '#e6eef5';
+    // Fork (left)
+    ctx.fillRect(11, 9, 1, 6);
+    ctx.fillRect(13, 9, 1, 6);
+    ctx.fillRect(15, 9, 1, 6);
+    ctx.fillRect(11, 14, 5, 2);
+    ctx.fillRect(13, 16, 1, 7);
+    // Knife (right)
+    ctx.fillRect(19, 9, 3, 8);
+    px(ctx, 21, 9, '#b4c0c9', 1, 7);
+    ctx.fillRect(19, 17, 2, 6);
+  } else {
+    // Flower shop bouquet emblem
+    ctx.fillStyle = '#56a64c';
+    ctx.fillRect(15, 16, 2, 8);
+    px(ctx, 12, 19, '#56a64c', 3, 2);
+    px(ctx, 17, 19, '#56a64c', 3, 2);
+    // Blossoms
+    px(ctx, 14, 9, '#ff6b81', 4, 4);
+    px(ctx, 15, 10, '#ffe66d', 2, 2);
+    px(ctx, 9, 13, '#ffa94d', 4, 4);
+    px(ctx, 19, 13, '#fff0f6', 4, 4);
+  }
+
+  return finalizeTexture(canvas, { color: true, repeat: false });
+}
+
+/**
+ * 6r. Guild Quest Board parchment notices texture (32x32).
+ */
+function createQuestBoardTexture() {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  const rng = createRng(37111);
+  // Rich cork/oak backing
+  ctx.fillStyle = '#6b492c';
+  ctx.fillRect(0, 0, 32, 32);
+  for (let i = 0; i < 80; i++) {
+    px(ctx, Math.floor(rng() * 32), Math.floor(rng() * 32), rng() > 0.5 ? '#7c5636' : '#573a22');
+  }
+  // Pinned cream parchment sheets with tiny text lines & red wax seals
+  const sheets = [
+    [3, 3, 8, 10, '#faf1db'],
+    [13, 4, 7, 9, '#f2e4c4'],
+    [22, 3, 7, 11, '#fff8e8'],
+    [4, 16, 9, 11, '#f5e9ce'],
+    [15, 15, 8, 10, '#fff4db'],
+    [24, 17, 6, 9, '#e8dab8'],
+  ];
+  for (const [sx, sy, sw, sh, col] of sheets) {
+    ctx.fillStyle = col;
+    ctx.fillRect(sx, sy, sw, sh);
+    ctx.fillStyle = '#5c4b3a';
+    for (let ly = sy + 3; ly < sy + sh - 2; ly += 2) {
+      ctx.fillRect(sx + 1, ly, sw - 2, 1);
+    }
+    px(ctx, sx + Math.floor(sw / 2), sy + 1, '#c93434', 1, 1);
+  }
+  return finalizeTexture(canvas, { color: true, repeat: false });
+}
+
+/**
+ * 6s. Royal-blue alchemist stall awning with tiny gold stars/crescent (32x32).
+ */
+function createAlchemistAwningTexture() {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  for (let x = 0; x < 32; x += 8) {
+    ctx.fillStyle = '#1f3668';
+    ctx.fillRect(x, 0, 4, 32);
+    ctx.fillStyle = '#2d4e8c';
+    ctx.fillRect(x + 4, 0, 4, 32);
+  }
+  // Gold embroidered valance hem + celestial specks
+  ctx.fillStyle = '#f2cf66';
+  ctx.fillRect(0, 29, 32, 2);
+  for (const [sx, sy] of [[5, 7], [19, 12], [11, 20], [26, 6], [25, 22]]) {
+    px(ctx, sx, sy, '#ffeaa0', 2, 2);
+  }
+  return finalizeTexture(canvas, { color: true, repeat: false });
+}
+
+/**
+ * Crisp pixel-art texture helper for walls, windows, flags, signs & props (Nearest/Nearest, no mipmaps).
+ */
+export function makeCrispPixelTexture(canvas, { color = true, repeat = false } = {}) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Anti-moiré ground tile texture helper: preserves crisp pixel close-ups via NearestFilter magFilter
+ * while eliminating shimmering from oblique angles using LinearMipmapLinearFilter + anisotropy.
+ */
+export function makeGroundTileTexture(canvas, maxAnisotropy = 8) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = Math.max(1, Math.min(8, maxAnisotropy || 1));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Apply world-meter box UVs across a BufferGeometry so masonry, flagstones, and lawns never stretch.
+ */
+export function applyWorldBoxUV(geometry, width, height, depth, tileMeters = 6.0) {
+  const pos = geometry.attributes.position;
+  let norm = geometry.attributes.normal;
+  if (!norm) {
+    geometry.computeVertexNormals();
+    norm = geometry.attributes.normal;
+  }
+  const uv = geometry.attributes.uv;
+  if (!pos || !uv) return geometry;
+  const inv = 1 / Math.max(0.1, tileMeters);
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(norm.getX(i));
+    const ay = Math.abs(norm.getY(i));
+    if (ax > 0.5) {
+      uv.setXY(i, (pos.getZ(i) + depth * 0.5) * inv, (pos.getY(i) + height * 0.5) * inv);
+    } else if (ay > 0.5) {
+      uv.setXY(i, (pos.getX(i) + width * 0.5) * inv, (pos.getZ(i) + depth * 0.5) * inv);
+    } else {
+      uv.setXY(i, (pos.getX(i) + width * 0.5) * inv, (pos.getY(i) + height * 0.5) * inv);
+    }
+  }
+  uv.needsUpdate = true;
+  return geometry;
+}
+
+/**
+ * Helper to draw muted Ghibli 64x64 seamless ashlar flagstone pavement with calm soft mortar.
+ */
+function createCalmStonePaverCanvas(mortarHex, tileHexes, seedVal, rows = 4, cols = 4) {
+  const size = 64;
+  const { canvas, ctx } = makePixelCanvas(size, size);
+  const rng = createRng(seedVal);
+  ctx.fillStyle = mortarHex;
+  ctx.fillRect(0, 0, size, size);
+
+  const rowH = Math.floor(size / rows);
+  const colW = Math.floor(size / cols);
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rowH;
+    const offset = r % 2 === 1 ? Math.floor(colW * 0.5) : 0;
+    for (let c = -1; c <= cols; c++) {
+      const x0 = c * colW + offset;
+      const base = tileHexes[Math.floor(rng() * tileHexes.length)];
+      ctx.fillStyle = base;
+      ctx.fillRect(x0 + 1, y0 + 1, colW - 2, rowH - 2);
+      // Soft top bevel highlight & calm subtle speckling (low contrast = zero moire!)
+      const hi = tileHexes[tileHexes.length - 1];
+      ctx.fillStyle = hi;
+      ctx.fillRect(x0 + 1, y0 + 1, colW - 3, 1);
+      for (let s = 0; s < 5; s++) {
+        const sx = x0 + 2 + Math.floor(rng() * Math.max(1, colW - 4));
+        const sy = y0 + 2 + Math.floor(rng() * Math.max(1, rowH - 4));
+        px(ctx, sx, sy, tileHexes[Math.floor(rng() * tileHexes.length)], 1, 1);
+      }
+    }
+  }
+  return canvas;
+}
+
+function createCalmRoadMainTexture(maxAnisotropy) {
+  return makeGroundTileTexture(
+    createCalmStonePaverCanvas('#aa9874', ['#c5b188', '#cdba92', '#d5c39c', '#dccaa6'], 41001, 4, 4),
+    maxAnisotropy
+  );
+}
+
+function createCalmPlazaStoneTexture(maxAnisotropy) {
+  return makeGroundTileTexture(
+    createCalmStonePaverCanvas('#8c867b', ['#a8a194', '#b1aa9c', '#b7b0a2', '#c1baa9'], 41021, 4, 4),
+    maxAnisotropy
+  );
+}
+
+function createCalmAlleyStoneTexture(maxAnisotropy) {
+  return makeGroundTileTexture(
+    createCalmStonePaverCanvas('#505458', ['#686c70', '#727578', '#727578', '#7c7d78'], 41051, 4, 4),
+    maxAnisotropy
+  );
+}
+
+function createCurbStoneTexture(maxAnisotropy) {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  const rng = createRng(41101);
+  ctx.fillStyle = '#8b9094';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let x = 0; x < 64; x += 16) {
+    ctx.fillStyle = rng() > 0.5 ? '#c6c9c8' : '#b8bdc0';
+    ctx.fillRect(x + 1, 1, 14, 62);
+    ctx.fillStyle = '#d9dcd8';
+    ctx.fillRect(x + 1, 1, 14, 4);
+    ctx.fillStyle = '#9aa0a4';
+    ctx.fillRect(x + 1, 59, 14, 4);
+  }
+  return makeGroundTileTexture(canvas, maxAnisotropy);
+}
+
+function createParkGrassTexture(maxAnisotropy) {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  const rng = createRng(41201);
+  ctx.fillStyle = '#5a9a47';
+  ctx.fillRect(0, 0, 64, 64);
+  const greens = ['#4d8c3e', '#5a9a47', '#63a34d', '#6aab52'];
+  for (let i = 0; i < 380; i++) {
+    const x = Math.floor(rng() * 64);
+    const y = Math.floor(rng() * 64);
+    const col = greens[Math.floor(rng() * greens.length)];
+    px(ctx, x, y, col, rng() > 0.7 ? 2 : 1, rng() > 0.6 ? 2 : 1);
+  }
+  // Tiny grass tufts
+  for (let i = 0; i < 55; i++) {
+    const x = Math.floor(rng() * 64);
+    const y = Math.floor(rng() * 64);
+    px(ctx, x, y, '#72b859', 1, 2);
+    px(ctx, (x + 1) % 64, (y + 1) % 64, '#478238', 1, 1);
+  }
+  // Delicate Ghibli wildflowers scattered softly
+  const flowers = ['#fff4cf', '#ffd966', '#f2a4b0', '#b8dcff'];
+  for (let i = 0; i < 18; i++) {
+    const x = Math.floor(rng() * 62) + 1;
+    const y = Math.floor(rng() * 62) + 1;
+    px(ctx, x, y, flowers[i % flowers.length], 1, 1);
+  }
+  return makeGroundTileTexture(canvas, maxAnisotropy);
+}
+
+function createCityWallStoneTexture() {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  const rng = createRng(41301);
+  ctx.fillStyle = '#5a6369';
+  ctx.fillRect(0, 0, 64, 64);
+  const blocks = ['#7a848c', '#858f97', '#8e989f', '#737d85', '#969fa6'];
+  for (let r = 0; r < 8; r++) {
+    const y0 = r * 8;
+    const off = (r % 2) * 8;
+    for (let c = -1; c <= 4; c++) {
+      const x0 = c * 16 + off;
+      const base = blocks[Math.floor(rng() * blocks.length)];
+      ctx.fillStyle = base;
+      ctx.fillRect(x0 + 1, y0 + 1, 14, 6);
+      ctx.fillStyle = '#a0a9af';
+      ctx.fillRect(x0 + 1, y0 + 1, 14, 1);
+      // Soft mossy weathering near bottom course only
+      if (r >= 6 && rng() > 0.35) {
+        px(ctx, x0 + 2 + Math.floor(rng() * 10), y0 + 5, '#597a49', 3, 2);
+      }
+    }
+  }
+  return makeCrispPixelTexture(canvas, { color: true, repeat: true });
+}
+
+/**
+ * Smooth painterly 64x64 pixel roof tiles (NO harsh dark horizontal stripes!).
+ */
+function createSmoothRoofTexture(palette, seedVal) {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  const rng = createRng(seedVal);
+  ctx.fillStyle = palette[1];
+  ctx.fillRect(0, 0, 64, 64);
+  for (let r = 0; r < 8; r++) {
+    const y0 = r * 8;
+    const off = (r % 2) * 4;
+    for (let c = -1; c <= 8; c++) {
+      const x0 = c * 8 + off;
+      const tileCol = palette[1 + Math.floor(rng() * (palette.length - 1))];
+      ctx.fillStyle = tileCol;
+      ctx.fillRect(x0, y0, 8, 8);
+      // Very gentle bottom overlap shade (not black!)
+      ctx.fillStyle = palette[0];
+      ctx.fillRect(x0, y0 + 7, 8, 1);
+      // Subtle light catch near ridge
+      if (rng() > 0.45) {
+        ctx.fillStyle = palette[palette.length - 1];
+        ctx.fillRect(x0 + 1, y0 + 1, 5, 1);
+      }
+    }
+  }
+  return makeCrispPixelTexture(canvas, { color: true, repeat: true });
+}
+
+function createOpaqueWindmillSailTexture() {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  const rng = createRng(41401);
+  ctx.fillStyle = '#f3ead3';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      if (rng() < 0.22) {
+        px(ctx, x, y, rng() > 0.5 ? '#faf3e1' : '#e6dac0');
+      }
+    }
+  }
+  // Warm woven linen sail ribs
+  ctx.fillStyle = '#c8b490';
+  for (let y = 12; y < 64; y += 16) {
+    ctx.fillRect(0, y, 64, 2);
+  }
+  ctx.fillStyle = '#b59d78';
+  ctx.fillRect(0, 0, 4, 64);
+  ctx.fillRect(61, 0, 3, 64);
+  ctx.fillRect(0, 0, 64, 3);
+  ctx.fillRect(0, 61, 64, 3);
+  return makeCrispPixelTexture(canvas, { color: true, repeat: false });
+}
+
+function createGateWoodDoorTexture() {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  const rng = createRng(41501);
+  ctx.fillStyle = '#5a3b24';
+  ctx.fillRect(0, 0, 64, 64);
+  for (let x = 0; x < 64; x += 8) {
+    ctx.fillStyle = rng() > 0.5 ? '#6d482c' : '#533520';
+    ctx.fillRect(x, 0, 7, 64);
+    ctx.fillStyle = '#3b2414';
+    ctx.fillRect(x + 7, 0, 1, 64);
+  }
+  // Wrought iron hinge straps & rivets
+  ctx.fillStyle = '#363c42';
+  for (const hy of [10, 30, 50]) {
+    ctx.fillRect(0, hy, 64, 4);
+    for (let rx = 6; rx < 64; rx += 12) {
+      px(ctx, rx, hy + 1, '#788088', 2, 2);
+    }
+  }
+  return makeCrispPixelTexture(canvas, { color: true, repeat: false });
+}
+
+function createPortcullisIronTexture() {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.fillStyle = '#2d3338';
+  for (let x = 4; x < 64; x += 12) {
+    ctx.fillRect(x, 0, 4, 64);
+    // Spiked lower points
+    ctx.fillRect(x + 1, 60, 2, 4);
+  }
+  for (const y of [6, 22, 38, 52]) {
+    ctx.fillRect(0, y, 64, 4);
+  }
+  return makeCrispPixelTexture(canvas, { color: true, repeat: false });
+}
+
+function createContactAORectTexture() {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  ctx.clearRect(0, 0, 64, 64);
+  const img = ctx.createImageData(64, 64);
+  const d = img.data;
+  for (let y = 0; y < 64; y++) {
+    const ny = Math.abs((y + 0.5) / 64 - 0.5) * 2; // 0 center .. 1 edge
+    for (let x = 0; x < 64; x++) {
+      const nx = Math.abs((x + 0.5) / 64 - 0.5) * 2;
+      const edge = Math.max(nx, ny);
+      const t = Math.max(0, Math.min(1, (1.0 - edge) / 0.34));
+      const smooth = t * t * (3 - 2 * t);
+      const alpha = Math.round(smooth * 0.38 * 255);
+      const idx = (y * 64 + x) * 4;
+      d[idx] = 13;
+      d[idx + 1] = 20;
+      d[idx + 2] = 25;
+      d[idx + 3] = alpha;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createContactAODiscTexture() {
+  const { canvas, ctx } = makePixelCanvas(64, 64);
+  ctx.clearRect(0, 0, 64, 64);
+  const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 31);
+  grad.addColorStop(0.0, 'rgba(13, 20, 25, 0.38)');
+  grad.addColorStop(0.58, 'rgba(13, 20, 25, 0.24)');
+  grad.addColorStop(1.0, 'rgba(13, 20, 25, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBannerRedGoldTexture() {
+  const { canvas, ctx } = makePixelCanvas(32, 64);
+  ctx.clearRect(0, 0, 32, 64);
+  ctx.fillStyle = '#a62626';
+  ctx.fillRect(2, 0, 28, 52);
+  // Swallowtail notch
+  for (let i = 0; i < 14; i++) {
+    ctx.fillRect(2, 52, 14 - i, 1 + Math.floor(i * 0.7));
+    ctx.fillRect(16 + i, 52, 14 - i, 1 + Math.floor(i * 0.7));
+  }
+  ctx.fillStyle = '#e8c45a';
+  ctx.fillRect(4, 0, 2, 54);
+  ctx.fillRect(26, 0, 2, 54);
+  ctx.fillRect(2, 3, 28, 3);
+  // Gold diamond crest
+  ctx.fillRect(14, 18, 4, 14);
+  ctx.fillRect(10, 22, 12, 6);
+  ctx.fillStyle = '#fff0a8';
+  ctx.fillRect(14, 23, 4, 4);
+  return makeCrispPixelTexture(canvas, { color: true, repeat: false });
+}
+
+function createBannerFavoniusBlueTexture() {
+  const { canvas, ctx } = makePixelCanvas(32, 64);
+  ctx.clearRect(0, 0, 32, 64);
+  ctx.fillStyle = '#2c6c9c';
+  ctx.fillRect(2, 0, 28, 52);
+  for (let i = 0; i < 14; i++) {
+    ctx.fillRect(2, 52, 14 - i, 1 + Math.floor(i * 0.7));
+    ctx.fillRect(16 + i, 52, 14 - i, 1 + Math.floor(i * 0.7));
+  }
+  ctx.fillStyle = '#f0ede0';
+  ctx.fillRect(4, 0, 2, 54);
+  ctx.fillRect(26, 0, 2, 54);
+  ctx.fillStyle = '#ebd07f';
+  ctx.fillRect(15, 16, 2, 20);
+  ctx.fillRect(9, 22, 14, 3);
+  ctx.fillRect(12, 19, 8, 2);
+  return makeCrispPixelTexture(canvas, { color: true, repeat: false });
+}
+
+function createAwningStripeTexture(colA, colB) {
+  const { canvas, ctx } = makePixelCanvas(32, 32);
+  for (let x = 0; x < 32; x += 8) {
+    ctx.fillStyle = colA;
+    ctx.fillRect(x, 0, 4, 32);
+    ctx.fillStyle = colB;
+    ctx.fillRect(x + 4, 0, 4, 32);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillRect(0, 29, 32, 3);
+  return makeCrispPixelTexture(canvas, { color: true, repeat: false });
+}
+
+/**
  * Generate and return all procedural pixel-art textures used across the valley,
  * continent, Mondstadt citadel, and satellite villages.
  */
-export function createPixelTextures() {
+export function createPixelTextures(maxAnisotropy = 8) {
+  const road_main = createCalmRoadMainTexture(maxAnisotropy);
+  const plaza_stone = createCalmPlazaStoneTexture(maxAnisotropy);
+  const alley_stone = createCalmAlleyStoneTexture(maxAnisotropy);
+  const curb_stone = createCurbStoneTexture(maxAnisotropy);
+  const park_grass = createParkGrassTexture(maxAnisotropy);
+  const city_wall_stone = createCityWallStoneTexture();
+  const roof_terracotta = createSmoothRoofTexture(['#9d4329', '#b85334', '#c75e3c', '#cf6744', '#da7853'], 42101);
+  const roof_teal_slate = createSmoothRoofTexture(['#2b555f', '#366873', '#417682', '#4c828e', '#5f96a2'], 42201);
+  const roof_wood_brown = createSmoothRoofTexture(['#472f20', '#5a3d2a', '#6b4a33', '#7a563c', '#8d6649'], 42301);
+  const windmill_sail = createOpaqueWindmillSailTexture();
+  const gate_wood_door = createGateWoodDoorTexture();
+  const portcullis_iron = createPortcullisIronTexture();
+  const contact_ao_rect = createContactAORectTexture();
+  const contact_ao_disc = createContactAODiscTexture();
+  const banner_red_gold = createBannerRedGoldTexture();
+  const banner_favonius_blue = createBannerFavoniusBlueTexture();
+  const awning_stripes = [
+    createAwningStripeTexture('#be4f43', '#f4ebd4'),
+    createAwningStripeTexture('#3c78a8', '#f4ebd4'),
+    createAwningStripeTexture('#4c8f58', '#f4ebd4'),
+    createAwningStripeTexture('#d49e39', '#f4ebd4'),
+  ];
+
   const textures = {
     groundDetail: createGroundDetailTexture(),
     groundAtlas: createGroundAtlasTexture(),
@@ -1556,46 +2363,113 @@ export function createPixelTextures() {
     tudorWindowIvy: createTudorIvyTexture(10911),
     tudorWindowLit: createTudorWallTexture('lit', 10459),
     tudorWindowLitEmissive: createTudorWindowEmissiveTexture(),
-    castleStone: createCastleStoneTexture(),
+    // Crisp interior city textures (meter-scaled UVs + transparent ivy decal)
+    stoneBase: createStoneBaseTexture(),
+    tudorWallPlain: createCrispTudorWallTexture('plain', 31001),
+    tudorWallWindow: createCrispTudorWallTexture('window', 31051),
+    tudorWallLit: createCrispTudorWallTexture('lit', 31099),
+    tudorWallLitEmissive: createCrispTudorLitEmissiveTexture(),
+    ivyDecal: createIvyDecalTexture(33107),
+    darkWoodPlank: createDarkWoodPlankTexture(),
+    brickChimney: createBrickChimneyTexture(),
+    signBlacksmith: createHangingSignTexture('blacksmith'),
+    signTavern: createHangingSignTexture('tavern'),
+    signFlower: createHangingSignTexture('flower'),
+    signFood: createHangingSignTexture('food'),
+    questBoardPaper: createQuestBoardTexture(),
+    // Calm Ghibli Master Prompt textures + aliases so ALL modules get zero moire!
+    road_main,
+    plaza_stone,
+    alley_stone,
+    curb_stone,
+    park_grass,
+    city_wall_stone,
+    roof_terracotta,
+    roof_teal_slate,
+    roof_wood_brown,
+    windmill_sail,
+    gate_wood_door,
+    portcullis_iron,
+    contact_ao_rect,
+    contact_ao_disc,
+    banner_red_gold,
+    banner_favonius_blue,
+    awning_stripes,
+    castleStone: city_wall_stone,
     castlePlinthStone: createCastlePlinthTexture(),
-    roofTerracotta: createRoofTileTexture(
-      ['#8a2f1d', '#bf482b', '#d95e37', '#e67141', '#f59862'],
-      12301
-    ),
-    roofTeal: createRoofTileTexture(
-      ['#244147', '#355f66', '#43737a', '#53868d', '#71a8ae'],
-      12377
-    ),
-    roofCathedralSlate: createRoofTileTexture(
-      ['#1a222b', '#27323f', '#32404f', '#3e5062', '#576d82'],
-      12399
-    ),
-    roofBurgundy: createRoofTileTexture(
-      ['#521b26', '#732735', '#913242', '#a83d4f', '#c95c6b'],
-      12413
-    ),
-    cobblestone: createCobblestoneTexture(),
-    cobblestoneOchre: createCobblestoneTexture(
-      '#c7b58d',
-      ['#e8d8b2', '#e0cfa6', '#eee1bf', '#d9c599', '#e5d4ac'],
-      13881
-    ),
-    windmillSail: createWindmillSailTexture(),
-    awningRed: createMarketAwningTexture('#cc473b'),
-    awningBlue: createMarketAwningTexture('#3c7cb8'),
-    awningGreen: createMarketAwningTexture('#479458'),
+    roofTerracotta: roof_terracotta,
+    roofWoodBrown: roof_wood_brown,
+    roofTeal: roof_teal_slate,
+    roofCathedralSlate: createSmoothRoofTexture(['#273540', '#324352', '#3d5161', '#485d6f', '#576f83'], 12399),
+    roofBurgundy: createSmoothRoofTexture(['#5b232e', '#722c3a', '#853545', '#963f50', '#ab5060'], 12413),
+    cobblestone: plaza_stone,
+    cobblestoneOchre: road_main,
+    cobbleCream: road_main,
+    sidewalkStone: plaza_stone,
+    windmillSail: windmill_sail,
+    awningRed: awning_stripes[0],
+    awningBlue: awning_stripes[1],
+    awningGreen: awning_stripes[2],
+    awningYellow: awning_stripes[3],
+    awningTeal: createAwningStripeTexture('#388f96', '#f4ebd4'),
+    awningAlchemist: createAlchemistAwningTexture(),
     roseWindow: createRoseWindowTexture(),
     stainedGlass: createStainedGlassTexture(),
     grapevine: createGrapevineTexture(),
-    bannerTeal: createBannerTealTexture(),
-    bannerCrimson: createBannerCrimsonTexture(),
+    bannerTeal: banner_favonius_blue,
+    bannerCrimson: banner_red_gold,
   };
 
+  // Ensure ALL non-mipmapped tileable architectural textures wrap cleanly for meter-scaled UVs
+  const crispTileableKeys = [
+    'castleStone',
+    'castlePlinthStone',
+    'city_wall_stone',
+    'stoneBase',
+    'brickChimney',
+    'darkWoodPlank',
+    'bridgeWood',
+    'roofTerracotta',
+    'roofWoodBrown',
+    'roofTeal',
+    'roof_terracotta',
+    'roof_teal_slate',
+    'roof_wood_brown',
+    'roofCathedralSlate',
+    'roofBurgundy',
+    'tudorWallPlain',
+    'tudorWallWindow',
+    'tudorWallLit',
+    'tudorWallLitEmissive',
+    'tudorWindow',
+    'tudorWindowIvy',
+    'tudorWindowLit',
+    'tudorWindowLitEmissive',
+    'rock',
+    'bark',
+  ];
+  for (const k of crispTileableKeys) {
+    const t = textures[k];
+    if (t) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.needsUpdate = true;
+    }
+  }
+
   textures.dispose = () => {
-    for (const [key, val] of Object.entries(textures)) {
-      if (key !== 'dispose' && val && typeof val.dispose === 'function') {
+    const seen = new Set();
+    const disposeVal = (val) => {
+      if (!val || seen.has(val)) return;
+      if (Array.isArray(val)) {
+        val.forEach(disposeVal);
+      } else if (typeof val.dispose === 'function') {
+        seen.add(val);
         val.dispose();
       }
+    };
+    for (const [key, val] of Object.entries(textures)) {
+      if (key !== 'dispose') disposeVal(val);
     }
   };
 

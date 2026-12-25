@@ -72,9 +72,12 @@ const QUICK_REGIONS_QUESTS = [
 
 const SETTLEMENT_ICONS: Record<string, typeof Landmark> = {
   city_overview: Compass,
+  city_topdown: MapIcon,
+  city_street: Home,
   city_bridge: Landmark,
   cathedral: Church,
   windrise: TreePine,
+  banyan_under: Sparkles,
   springvale: Home,
   dawn_winery: Grape,
   watchpost: Shield,
@@ -385,7 +388,7 @@ export default function App() {
         )}
       </div>
 
-      {/* Bottom-left compact Pixel Minimap (with 500m / 1920m zoom + M World Map button) + 2-tab Quick Travel */}
+      {/* Bottom-left compact Pixel Minimap (with 900m / 2800m zoom + M World Map button) + 2-tab Quick Travel */}
       <aside
         aria-label="Bản đồ nhỏ và điểm đến"
         className="fixed bottom-4 left-4 z-20 flex items-end gap-2.5"
@@ -395,29 +398,29 @@ export default function App() {
             <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[var(--panel-well)]">
               <button
                 type="button"
-                onClick={() => handleZoomToggle(500)}
-                aria-pressed={minimapZoom === 500}
-                data-testid="minimap-zoom-500"
+                onClick={() => handleZoomToggle(900)}
+                aria-pressed={minimapZoom === 900}
+                data-testid="minimap-zoom-900"
                 className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors ${
-                  minimapZoom === 500
+                  minimapZoom === 900
                     ? 'bg-[var(--active-tab)] text-[var(--accent)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
                 }`}
               >
-                500m
+                900m
               </button>
               <button
                 type="button"
                 onClick={() => handleZoomToggle(WORLD_SIZE)}
                 aria-pressed={minimapZoom === WORLD_SIZE}
-                data-testid="minimap-zoom-1920"
+                data-testid="minimap-zoom-2800"
                 className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-colors ${
                   minimapZoom === WORLD_SIZE
                     ? 'bg-[var(--active-tab)] text-[var(--accent)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
                 }`}
               >
-                1920m
+                2800m
               </button>
             </div>
             <button
@@ -542,7 +545,7 @@ export default function App() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Bản đồ thế giới 1920m"
+          aria-label="Bản đồ thế giới 2800m"
           data-testid="worldmap-modal"
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#0a130e]/92 p-4"
         >
@@ -551,7 +554,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <Compass className="w-4 h-4 text-[var(--accent)]" />
                 <h2 className="text-[14px] font-semibold text-[var(--text-main)]">
-                  Bản đồ Đại lục (1920m × 1920m)
+                  Bản đồ Đại lục (2800m × 2800m)
                 </h2>
                 <span className="hidden sm:inline text-[11px] text-[var(--text-muted)]">
                   · Bấm điểm bất kỳ để tới

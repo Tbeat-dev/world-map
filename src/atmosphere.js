@@ -16,11 +16,11 @@ export const LIGHTING_PRESETS = {
     sunColor: new THREE.Color('#ffe8bc'),
     sunDiscColor: new THREE.Color('#fff9e6'),
     sunIntensity: 2.35,
-    hemiSky: new THREE.Color('#92ccff'),
-    hemiGround: new THREE.Color('#35634e'),
-    hemiIntensity: 1.45,
+    hemiSky: new THREE.Color('#a4d6ff'),
+    hemiGround: new THREE.Color('#4b755c'),
+    hemiIntensity: 1.68,
     fogColor: new THREE.Color('#d9ece2'),
-    fogDensity: 0.00095,
+    fogDensity: 0.00066,
     grassTip: new THREE.Color('#a8d64c'),
     cloudTint: new THREE.Color('#fff6ec'),
     pollenColor: new THREE.Color('#fff9db'),
@@ -53,11 +53,11 @@ export const LIGHTING_PRESETS = {
     sunColor: new THREE.Color('#fff5db'),
     sunDiscColor: new THREE.Color('#fffef2'),
     sunIntensity: 2.45,
-    hemiSky: new THREE.Color('#9ed2ff'),
-    hemiGround: new THREE.Color('#3d6b42'),
-    hemiIntensity: 1.50,
+    hemiSky: new THREE.Color('#a8dcff'),
+    hemiGround: new THREE.Color('#547d58'),
+    hemiIntensity: 1.72,
     fogColor: new THREE.Color('#cde6f0'),
-    fogDensity: 0.00088,
+    fogDensity: 0.00060,
     grassTip: new THREE.Color('#b0db46'),
     cloudTint: new THREE.Color('#ffffff'),
     pollenColor: new THREE.Color('#fffbe8'),
@@ -90,11 +90,11 @@ export const LIGHTING_PRESETS = {
     sunColor: new THREE.Color('#ffb86c'),
     sunDiscColor: new THREE.Color('#ffefc0'),
     sunIntensity: 2.45,
-    hemiSky: new THREE.Color('#b59ac2'),
-    hemiGround: new THREE.Color('#42523a'),
-    hemiIntensity: 1.38,
+    hemiSky: new THREE.Color('#c2a9d0'),
+    hemiGround: new THREE.Color('#586a4c'),
+    hemiIntensity: 1.60,
     fogColor: new THREE.Color('#ebc6a4'),
-    fogDensity: 0.00105,
+    fogDensity: 0.00072,
     grassTip: new THREE.Color('#e0bd45'),
     cloudTint: new THREE.Color('#ffdcba'),
     pollenColor: new THREE.Color('#ffe59c'),
@@ -127,11 +127,11 @@ export const LIGHTING_PRESETS = {
     sunColor: new THREE.Color('#9ec4f5'),
     sunDiscColor: new THREE.Color('#edf4ff'),
     sunIntensity: 0.92,
-    hemiSky: new THREE.Color('#3b5f91'),
-    hemiGround: new THREE.Color('#132422'),
-    hemiIntensity: 0.72,
+    hemiSky: new THREE.Color('#4b72a8'),
+    hemiGround: new THREE.Color('#1f3632'),
+    hemiIntensity: 0.90,
     fogColor: new THREE.Color('#223957'),
-    fogDensity: 0.00102,
+    fogDensity: 0.00068,
     grassTip: new THREE.Color('#4f8059'),
     cloudTint: new THREE.Color('#7c93b5'),
     pollenColor: new THREE.Color('#ffe899'),
@@ -160,7 +160,7 @@ export const LIGHTING_PRESETS = {
  * Gradient sky dome shader with crisp painterly Ghibli horizon glow and soft sun disc.
  */
 function createSkyDome() {
-  const geo = new THREE.SphereGeometry(2450, 24, 16);
+  const geo = new THREE.SphereGeometry(3800, 24, 16);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uTopColor: { value: LIGHTING_PRESETS.noon.skyTop.clone() },
@@ -236,11 +236,11 @@ function createPixelClouds(cloudTexture) {
   const count = 34;
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.3;
-    const dist = 320 + rng() * 980;
+    const dist = 480 + rng() * 1450;
     const x = Math.cos(angle) * dist;
     const z = Math.sin(angle) * dist;
-    const y = 210 + rng() * 140;
-    const scale = 155 + rng() * 165;
+    const y = 310 + rng() * 190;
+    const scale = 210 + rng() * 230;
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y, z);
@@ -314,7 +314,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'noon') {
   sunLight.castShadow = false;
   scene.add(sunLight);
 
-  const hemiLight = new THREE.HemisphereLight(0xa8d8ff, 0x497349, 1.75);
+  const hemiLight = new THREE.HemisphereLight(0xa8dcff, 0x547d58, 1.72);
   scene.add(hemiLight);
 
   const clouds = createPixelClouds(textures.cloud);
@@ -364,7 +364,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'noon') {
     for (let i = 0; i < clouds.clouds.length; i++) {
       const c = clouds.clouds[i];
       c.mesh.position.x += c.speed * windMul * dt;
-      if (c.mesh.position.x > 1350) c.mesh.position.x = -1350;
+      if (c.mesh.position.x > 1950) c.mesh.position.x = -1950;
       c.mesh.position.y = c.baseY + Math.sin(elapsedTime * 0.16 + c.bobPhase) * 1.2;
       c.mesh.lookAt(cx, c.baseY * 0.45, cz);
     }
