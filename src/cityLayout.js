@@ -77,6 +77,7 @@ export const BEACH_LOCAL = {
 };
 
 export const FOUNTAIN_LOCAL = { lx: 0, lz: 0, r: 19.0 };
+export const PLAZA_CENTER = FOUNTAIN_LOCAL;
 
 export const STATUE_PLAZA_LOCAL = {
   lx: 0,
@@ -468,295 +469,449 @@ export function getTierYByName(tier) {
 }
 
 // =========================================================================
-// DETERMINISTIC BUILDING LOTS[] & ROW-ALIGNED HOUSE PLACEMENT (ZERO RANDOM!)
-// Covers all 4 quadrants of Tier 1 + both wings of Tier 2 -> ~92-104 houses
+// ORGANIC MEDIEVAL MONDSTADT CLUSTER MASTERPLAN (TRUE MONUMENTAL SCALE!)
+// Houses scaled 1.85x-2.15x vs old shrunken toy size:
+//   - Outer Gate curtain wall topY = 19.5m (north crown = 28.0m)
+//   - mod_cottage ridge: 0.55x-0.68x wall (~10.8-13.2m)
+//   - mod_jetty / mod_workshop / mod_balcony ridge: 0.75x-0.92x wall (~14.7-17.9m)
+// Internal cluster spacing expanded 1.75x-1.90x to eliminate crushing!
 // =========================================================================
-export const BUILDING_LOTS = [
-  // --- TIER 1: SE/SW & E/W main boulevard frontages ---
-  { id: 't1_blvd_w1', tier: 'tier1', x0: -18, z0: 158, x1: -18, z1: 118, facing: [1, 0], depthOffset: 0 },
-  { id: 't1_blvd_e1', tier: 'tier1', x0: 18, z0: 158, x1: 18, z1: 118, facing: [-1, 0], depthOffset: 0 },
-  { id: 't1_blvd_w2', tier: 'tier1', x0: -18, z0: 96, x1: -18, z1: 60, facing: [1, 0], depthOffset: 0 },
-  { id: 't1_blvd_e2', tier: 'tier1', x0: 18, z0: 96, x1: 18, z1: 60, facing: [-1, 0], depthOffset: 0 },
+export const OUTER_WALL_GATE_HEIGHT = 19.5;
+export const OUTER_WALL_NORTH_HEIGHT = 28.0;
 
-  // --- TIER 1: South-West quarter (around Blacksmith & south wall) ---
-  { id: 't1_sw_row1', tier: 'tier1', x0: -40, z0: 156, x1: -98, z1: 156, facing: [0, -1], depthOffset: 0 },
-  { id: 't1_sw_row3', tier: 'tier1', x0: -78, z0: 120, x1: -136, z1: 120, facing: [0, -1], depthOffset: 0 },
-  { id: 't1_sw_row4', tier: 'tier1', x0: -38, z0: 96, x1: -138, z1: 96, facing: [0, -1], depthOffset: 0 },
-  { id: 't1_sw_row6', tier: 'tier1', x0: -38, z0: 62, x1: -138, z1: 62, facing: [0, -1], depthOffset: 0 },
-
-  // --- TIER 1: North-West quarter (west of Fountain & Park SW) ---
-  { id: 't1_nw_row1', tier: 'tier1', x0: -82, z0: 36, x1: -140, z1: 36, facing: [0, 1], depthOffset: 0 },
-  { id: 't1_nw_row3', tier: 'tier1', x0: -82, z0: 2, x1: -140, z1: 2, facing: [0, 1], depthOffset: 0 },
-  { id: 't1_nw_row4', tier: 'tier1', x0: -98, z0: -20, x1: -154, z1: -20, facing: [0, 1], depthOffset: 0 },
-
-  // --- TIER 1: South-East quarter (dense sunlit Mondstadt roofs) ---
-  { id: 't1_se_row1', tier: 'tier1', x0: 40, z0: 156, x1: 108, z1: 156, facing: [0, -1], depthOffset: 0 },
-  { id: 't1_se_row3', tier: 'tier1', x0: 38, z0: 122, x1: 140, z1: 122, facing: [0, -1], depthOffset: 0 },
-  { id: 't1_se_row4', tier: 'tier1', x0: 38, z0: 96, x1: 138, z1: 96, facing: [0, -1], depthOffset: 0 },
-  { id: 't1_se_row6', tier: 'tier1', x0: 38, z0: 62, x1: 138, z1: 62, facing: [0, -1], depthOffset: 0 },
-
-  // --- TIER 1: North-East quarter (around Tavern & NE beach wall) ---
-  { id: 't1_ne_row1', tier: 'tier1', x0: 38, z0: 36, x1: 142, z1: 36, facing: [0, 1], depthOffset: 0 },
-  { id: 't1_ne_row3', tier: 'tier1', x0: 38, z0: 2, x1: 144, z1: 2, facing: [0, 1], depthOffset: 0 },
-  { id: 't1_ne_row4', tier: 'tier1', x0: 100, z0: -20, x1: 156, z1: -20, facing: [0, 1], depthOffset: 0 },
-
-  // --- TIER 2: West residential blocks (south & north of avenue, clear of HQ & 2 windmills!) ---
-  { id: 't2_w_south', tier: 'tier2', x0: -20, z0: -40, x1: -66, z1: -40, facing: [0, -1], depthOffset: 0 },
-  { id: 't2_w_mid', tier: 'tier2', x0: -18, z0: -68, x1: -36, z1: -68, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_w_mid2', tier: 'tier2', x0: -18, z0: -86, x1: -36, z1: -86, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_w_north', tier: 'tier2', x0: -18, z0: -102, x1: -62, z1: -102, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_w_far', tier: 'tier2', x0: -84, z0: -124, x1: -116, z1: -124, facing: [0, 1], depthOffset: 0 },
-
-  // --- TIER 2: East residential blocks (framing Park Tier 2 Plaza, East Park & NE Windmill!) ---
-  { id: 't2_e_south1', tier: 'tier2', x0: 46, z0: -40, x1: 154, z1: -40, facing: [0, -1], depthOffset: 0 },
-  { id: 't2_e_ave_n', tier: 'tier2', x0: 18, z0: -64, x1: 154, z1: -64, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_e_mid', tier: 'tier2', x0: 18, z0: -80, x1: 24, z1: -80, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_e_mid2', tier: 'tier2', x0: 66, z0: -72, x1: 90, z1: -72, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_e_north1', tier: 'tier2', x0: 18, z0: -102, x1: 146, z1: -102, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_e_north2', tier: 'tier2', x0: 68, z0: -118, x1: 132, z1: -118, facing: [0, 1], depthOffset: 0 },
-  { id: 't2_e_edge', tier: 'tier2', x0: 138, z0: -82, x1: 146, z1: -82, facing: [-1, 0], depthOffset: 0 },
-];
-
-// Deterministic template footprint sizes (in world meters)
-export const HOUSE_TEMPLATE_SIZES = {
-  A: { w: 9.0, d: 7.4 },
-  B: { w: 11.4, d: 8.6 },
-  C: { w: 9.8, d: 8.6 },
-  D: { w: 12.2, d: 9.6 },
-  E: { w: 18.0, d: 14.5 },
-  F: { w: 19.0, d: 15.5 },
-  FLOWER: { w: 12.8, d: 10.6 },
+// Exact pre-scale dimensions matching 5 mega-compound archetypes in src/kitHouseBuilder.js
+export const ARCH_RAW_SPECS = {
+  estate_skybridge: { footW: 16.4, footD: 11.2, roofH: 14.2, subFacades: 3 },
+  guild_l_wing: { footW: 12.6, footD: 10.8, roofH: 14.6, subFacades: 3 },
+  inn_u_court: { footW: 14.2, footD: 11.6, roofH: 13.4, subFacades: 3 },
+  keep_watchtower: { footW: 12.2, footD: 9.8, roofH: 18.6, subFacades: 2 },
+  townhouse_row_stepped: { footW: 14.6, footD: 9.2, roofH: 13.8, subFacades: 3 },
 };
+
+export const HOUSE_TEMPLATE_SIZES = {
+  A: { w: 14.6, d: 9.2 },   // townhouse_row_stepped
+  B: { w: 12.6, d: 10.8 },  // guild_l_wing
+  C: { w: 14.2, d: 11.6 },  // inn_u_court
+  D: { w: 16.4, d: 11.2 },  // estate_skybridge
+  E: { w: 12.2, d: 9.8 },   // keep_watchtower / Forge
+  F: { w: 14.2, d: 11.6 },  // inn_u_court / Tavern
+  FLOWER: { w: 12.6, d: 10.8 }, // guild_l_wing / Flower shop
+};
+
+// Muted Ghibli/Mondstadt roof palette (~78% crimson-brick terracotta, ~22% noble slate blue)
+export const TERRACOTTA_ROOF_HEXES = ['#8f382e', '#9c4033', '#7d3129', '#873a30'];
+export const NOBLE_ROOF_HEXES = ['#3a5266', '#3f596e', '#4a6780'];
+export const DARK_WOOD_ROOF_HEX = '#573b26';
+
+// Rear terrace slabs removed (flat paved Tier 2 districts keep compounds cleanly grounded!)
+const RAW_TERRACE_PLATFORMS_LOCAL = [];
 
 export function seededHash(i) {
   const s = Math.sin(i * 127.1 + 311.7) * 43758.5453123;
   return s - Math.floor(s);
 }
 
-const ROOF_PATTERN = [
-  'terracotta', 'terracotta', 'terracotta', 'teal',
-  'terracotta', 'terracotta', 'woodBrown', 'terracotta',
-  'teal', 'terracotta', 'terracotta', 'teal',
-  'terracotta', 'woodBrown', 'terracotta', 'terracotta',
-  'terracotta', 'teal', 'terracotta', 'woodBrown',
-  'terracotta', 'terracotta', 'teal',
-]; // ~65% terracotta, ~22% teal, ~13% woodBrown
+const DEG2RAD = Math.PI / 180;
 
-export function isBoxClearOfObstacles(box, placed, { pad = 0.7, windmillClearR = 20.5 } = {}) {
+function pickTerracottaHex(seedIdx) {
+  return TERRACOTTA_ROOF_HEXES[Math.abs(Math.floor(seedIdx)) % TERRACOTTA_ROOF_HEXES.length];
+}
+
+export function inferCityArchId(type, _w, idx) {
+  if (type === 'E') return 'keep_watchtower';
+  if (type === 'F') return 'inn_u_court';
+  if (type === 'FLOWER') return 'guild_l_wing';
+  if (type === 'D') return 'estate_skybridge';
+  if (type === 'C') return 'inn_u_court';
+  if (type === 'B') return 'guild_l_wing';
+  const cycle = ['townhouse_row_stepped', 'guild_l_wing', 'estate_skybridge', 'inn_u_court', 'keep_watchtower'];
+  return cycle[Math.abs(idx) % cycle.length];
+}
+
+function getBuildingCornersLocal(b, pad = 0) {
+  const c = Math.cos(b.rot || 0);
+  const sn = Math.sin(b.rot || 0);
+  const hw = (b.w || 0) * 0.5 + pad;
+  const hd = (b.d || 0) * 0.5 + pad;
+  return [
+    [b.lx, b.lz],
+    [b.lx + hw * c + hd * sn, b.lz - hw * sn + hd * c],
+    [b.lx - hw * c + hd * sn, b.lz + hw * sn + hd * c],
+    [b.lx + hw * c - hd * sn, b.lz - hw * sn - hd * c],
+    [b.lx - hw * c - hd * sn, b.lz + hw * sn - hd * c],
+  ];
+}
+
+export function isBoxClearOfObstacles(box, placed, { pad = 1.4, windmillClearR = 24.5, wallMinDist = 11.5 } = {}) {
   const { lx, lz, w, d } = box;
-  const maxR = Math.hypot(w, d) * 0.5;
+  const pts = getBuildingCornersLocal(box, 0.25);
 
-  // Must remain strictly inside main fortress walls
-  if (!isInsideMainWallLocal(lx, lz, -(maxR * 0.72 + 7.2))) return false;
-  // Fountain Plaza open
-  if (Math.hypot(lx - FOUNTAIN_LOCAL.lx, lz - FOUNTAIN_LOCAL.lz) < FOUNTAIN_LOCAL.r + maxR * 0.68 + 1.0) return false;
+  // All corners cleanly inside fortress curtain wall with walk margin
+  for (let i = 0; i < pts.length; i++) {
+    if (!isInsideMainWallLocal(pts[i][0], pts[i][1], -wallMinDist)) return false;
+  }
+  // Central World Tree / Fountain Plaza open
+  const maxCornerR = Math.hypot(w, d) * 0.44;
+  if (Math.hypot(lx - FOUNTAIN_LOCAL.lx, lz - FOUNTAIN_LOCAL.lz) < FOUNTAIN_LOCAL.r + maxCornerR + 2.0) return false;
   // Statue Plaza & crescent green ring open
-  if (Math.hypot(lx - STATUE_PLAZA_LOCAL.lx, lz - STATUE_PLAZA_LOCAL.lz) < STATUE_PLAZA_LOCAL.crescentOuterR + maxR * 0.55) return false;
-  // Knights HQ courtyard & U-shaped complex clear
-  const hqBox = { lx: KNIGHTS_HQ_LOCAL.lx, lz: KNIGHTS_HQ_LOCAL.lz + 2, w: 68, d: 52, rot: KNIGHTS_HQ_LOCAL.rotY };
-  if (obbOverlap2D(box, hqBox, 1.5)) return false;
+  if (Math.hypot(lx - STATUE_PLAZA_LOCAL.lx, lz - STATUE_PLAZA_LOCAL.lz) < STATUE_PLAZA_LOCAL.crescentOuterR + Math.min(w, d) * 0.36) return false;
+  // Knights HQ courtyard clear
+  const hqBox = { lx: KNIGHTS_HQ_LOCAL.lx, lz: KNIGHTS_HQ_LOCAL.lz + 2, w: 66, d: 48, rot: KNIGHTS_HQ_LOCAL.rotY };
+  if (obbOverlap2D(box, hqBox, 1.2)) return false;
   // Waypoint crystal clear
-  if (Math.hypot(lx - WAYPOINT_LOCAL.lx, lz - WAYPOINT_LOCAL.lz) < 8.0 + maxR * 0.5) return false;
+  if (Math.hypot(lx - WAYPOINT_LOCAL.lx, lz - WAYPOINT_LOCAL.lz) < 8.5 + Math.min(w, d) * 0.4) return false;
   // Gate interior tunnel throat clear
-  if (lz > GATE_LOCAL.lz - 24 && Math.abs(lx) < 22) return false;
-
-  // Keep Tier 2 retaining wall ledge clean (lz = -32)
-  if (Math.abs(lz - TIER2_RETAINING_Z) < d * 0.5 + 1.8) return false;
-
-  // All 3 windmills strictly clear (>= 20.5m)
-  for (const wm of WINDMILLS) {
-    if (Math.hypot(lx - wm.lx, lz - wm.lz) < Math.max(windmillClearR, wm.clearR) + maxR * 0.35) return false;
+  if (lz > GATE_LOCAL.lz - 26 && Math.abs(lx) < 16.5 + Math.min(w, d) * 0.45) return false;
+  // Tier 2 retaining wall ledge clear (lz = -32)
+  for (let i = 0; i < pts.length; i++) {
+    if (Math.abs(pts[i][1] - TIER2_RETAINING_Z) < 3.2) return false;
   }
-
-  // All roads & alleys strictly clear
-  for (const r of ROADS) {
-    const minDist = r.width * 0.5 + maxR * 0.54 + 0.5;
-    if (distToPolylineLocal(lx, lz, r.pts) < minDist) return false;
+  // Keep all 3 windmills strictly clear (>= 24.5m center distance!)
+  for (let i = 0; i < WINDMILLS.length; i++) {
+    const wm = WINDMILLS[i];
+    if (Math.hypot(lx - wm.lx, lz - wm.lz) < Math.max(windmillClearR, wm.clearR + 4.5)) return false;
   }
-
-  // All 4 framed parks strictly clear
-  for (const p of PARKS) {
-    if (obbOverlap2D(box, { lx: p.lx, lz: p.lz, w: p.w, d: p.d, rot: p.rotY }, 1.2)) return false;
+  // Keep MAIN cream boulevards clear (never block road_main!)
+  for (let i = 0; i < ROADS.length; i++) {
+    const r = ROADS[i];
+    if (r.kind !== 'road_main') continue;
+    for (let pi = 0; pi < pts.length; pi++) {
+      if (distToPolylineLocal(pts[pi][0], pts[pi][1], r.pts) < r.width * 0.5 + 0.6) return false;
+    }
   }
-
-  // All 6 staircases strictly clear
-  for (const st of STAIRS) {
+  // Keep all 4 parks strictly clear
+  for (let i = 0; i < PARKS.length; i++) {
+    const p = PARKS[i];
+    if (obbOverlap2D(box, { lx: p.lx, lz: p.lz, w: p.w, d: p.d, rot: p.rotY }, 1.0)) return false;
+  }
+  // Keep all 6 staircases strictly clear
+  for (let i = 0; i < STAIRS.length; i++) {
+    const st = STAIRS[i];
     const zMid = (st.zBottom + st.zTop) * 0.5;
-    const zLen = Math.abs(st.zBottom - st.zTop) + 5.0;
-    if (obbOverlap2D(box, { lx: st.lx, lz: zMid, w: st.width + 2.0, d: zLen, rot: st.rotY || 0 }, 0.6)) return false;
+    const zLen = Math.abs(st.zBottom - st.zTop) + 4.8;
+    if (obbOverlap2D(box, { lx: st.lx, lz: zMid, w: st.width + 2.4, d: zLen, rot: st.rotY || 0 }, 0.8)) return false;
   }
-
-  // Exact 2D OBB non-overlap against already placed buildings
+  // STRICT zero-overlap between mega-compounds!
   for (let i = 0; i < placed.length; i++) {
     if (obbOverlap2D(box, placed[i], pad)) return false;
   }
   return true;
 }
 
-/**
- * Deterministic row-aligned lot placer (ZERO Math.random()).
- */
-export function placeRowAlongLot(lot, templateList, placed, startIdx = 0) {
-  const dx = lot.x1 - lot.x0;
-  const dz = lot.z1 - lot.z0;
-  const segLen = Math.hypot(dx, dz);
-  if (segLen < 4.0) return [];
-  const dirX = dx / segLen;
-  const dirZ = dz / segLen;
-  const fx = lot.facing[0];
-  const fz = lot.facing[1];
-  const frontRot = Math.atan2(fx, fz); // local +Z front faces (fx, fz)
+const _courtyardSlots = [];
+const _alleyCornerSlots = [];
+const _roofClusterAnchors = [];
+const _clusterMeta = [];
 
-  const added = [];
-  let cursor = 0;
-  let k = 0;
-  while (cursor <= segLen + 0.01 && k < 24) {
-    const tmpl = templateList[(startIdx + k) % templateList.length];
-    const base = HOUSE_TEMPLATE_SIZES[tmpl.type] || HOUSE_TEMPLATE_SIZES.A;
-    const scale = tmpl.scale || 1.05;
-    const w = base.w * scale;
-    const d = base.d * scale;
-    const h1 = seededHash(startIdx * 17 + k * 31 + 3);
-    const h2 = seededHash(startIdx * 23 + k * 47 + 11);
-    const h3 = seededHash(startIdx * 29 + k * 53 + 19);
-    // Subtle facade setback 0.6–2.0m backward from street edge to break straight barracks lines
-    const setback = 0.6 + h1 * 1.4;
-    const px = lot.x0 + dirX * cursor - fx * setback;
-    const pz = lot.z0 + dirZ * cursor - fz * setback;
-    const scaleJitter = 0.96 + h2 * 0.14;
-    const effScale = scale * scaleJitter;
-    const effW = base.w * effScale;
-    const effD = base.d * effScale;
+// Curated hero & boulevard placements facing main avenues, World Tree plaza & corners
+const CURATED_COMPOUND_SLOTS = [
+  // Grand Gate -> World Tree Boulevard (East & West flanks facing street: +90 / -90!)
+  { archId: 'estate_skybridge', lx: -24, lz: 150, rotDeg: 90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.06, clusterId: 'boulevard_w' },
+  { archId: 'estate_skybridge', lx: 24, lz: 150, rotDeg: -90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.06, clusterId: 'boulevard_e' },
+  { archId: 'keep_watchtower', lx: -28, lz: 122, rotDeg: 90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.08, clusterId: 'boulevard_w' },
+  { archId: 'keep_watchtower', lx: 28, lz: 122, rotDeg: -90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.08, clusterId: 'boulevard_e' },
+  { archId: 'inn_u_court', lx: -26, lz: 92, rotDeg: 90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.04, clusterId: 'boulevard_w' },
+  { archId: 'inn_u_court', lx: 26, lz: 92, rotDeg: -90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.04, clusterId: 'boulevard_e' },
+  { archId: 'guild_l_wing', lx: -24, lz: 66, rotDeg: 90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.06, clusterId: 'boulevard_w' },
+  { archId: 'guild_l_wing', lx: 24, lz: 66, rotDeg: -90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.06, clusterId: 'boulevard_e' },
+  { archId: 'townhouse_row_stepped', lx: -25, lz: 38, rotDeg: 90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.04, clusterId: 'plaza_ring' },
+  { archId: 'townhouse_row_stepped', lx: 25, lz: 38, rotDeg: -90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.04, clusterId: 'plaza_ring' },
 
-    const roofRoll = h3;
-    const roofPicked = tmpl.roof || (roofRoll < 0.65 ? 'terracotta' : roofRoll < 0.87 ? 'teal' : 'woodBrown');
-    const wingRoofPicked = tmpl.wingRoof || ROOF_PATTERN[(startIdx + k + 3) % ROOF_PATTERN.length];
+  // Hero Landmarks (Forge SW, Tavern NE, Flower Shop Tier 2)
+  { archId: 'keep_watchtower', lx: -52, lz: 132, rotDeg: 180, tier: 'tier1', district: 'artisan_outer', roof: 'terracotta', scale: 1.12, type: 'E', id: 'forge', isHero: true, clusterId: 'hero_forge' },
+  { archId: 'inn_u_court', lx: 106, lz: 76, rotDeg: -90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.10, type: 'F', id: 'tavern', isHero: true, clusterId: 'hero_tavern' },
+  { archId: 'guild_l_wing', lx: 34, lz: -50, rotDeg: 0, tier: 'tier2', district: 'noble_cathedral', roof: 'teal', scale: 1.08, type: 'FLOWER', id: 'flower', isHero: true, clusterId: 'hero_flower' },
 
-    const candidate = {
-      lx: Number(px.toFixed(2)),
-      lz: Number(pz.toFixed(2)),
-      w: effW,
-      d: effD,
-      tier: lot.tier,
-      rot: Number((frontRot + (h1 - 0.5) * 0.06).toFixed(3)),
-      facingX: fx,
-      facingZ: fz,
-      type: tmpl.type,
-      roof: roofPicked,
-      wingRoof: wingRoofPicked,
-      accentRoof: 'terracotta',
-      scale: Number(effScale.toFixed(2)),
-      ivy: h2 < 0.35,
-      smoke: (startIdx + k) % 11 === 0,
-      lotId: lot.id,
-    };
-
-    if (isBoxClearOfObstacles(candidate, placed, { pad: 0.55 })) {
-      placed.push(candidate);
-      added.push(candidate);
-      cursor += effW + (lot.tier === 'tier1' ? 5.6 + h3 * 2.2 : 1.4 + h3 * 0.9);
-    } else {
-      cursor += 4.2;
-    }
-    k++;
-  }
-  return added;
-}
+  // Fountain / World Tree Plaza framing ring
+  { archId: 'estate_skybridge', lx: 46, lz: 14, rotDeg: -90, tier: 'tier1', district: 'fountain_plaza', roof: 'terracotta', scale: 1.04, clusterId: 'plaza_ring' },
+  { archId: 'estate_skybridge', lx: 48, lz: -14, rotDeg: 0, tier: 'tier1', district: 'noble_cathedral', roof: 'teal', scale: 1.02, clusterId: 'plaza_ring' },
+  { archId: 'guild_l_wing', lx: -48, lz: -14, rotDeg: 0, tier: 'tier1', district: 'noble_cathedral', roof: 'teal', scale: 1.02, clusterId: 'plaza_ring' },
+];
 
 function buildCityBuildings() {
   const placed = [];
+  _courtyardSlots.length = 0;
+  _alleyCornerSlots.length = 0;
+  _roofClusterAnchors.length = 0;
+  _clusterMeta.length = 0;
 
-  // Handcrafted hero landmarks strictly matching LANDMARKS[]
-  const heroes = [
-    { lx: -52, lz: 132, w: 18.0, d: 14.5, tier: 'tier1', rot: Math.PI, facingX: 0, facingZ: -1, type: 'E', scale: 1.15, id: 'forge', roof: 'woodBrown' },
-    { lx: 106, lz: 76, w: 19.0, d: 15.5, tier: 'tier1', rot: -Math.PI * 0.5, facingX: -1, facingZ: 0, type: 'F', scale: 1.15, id: 'tavern', roof: 'terracotta' },
-    { lx: 30, lz: -40, w: 12.8, d: 10.6, tier: 'tier2', rot: 0, facingX: 0, facingZ: 1, type: 'FLOWER', scale: 1.08, id: 'flower', roof: 'teal' },
-  ];
-  for (const h of heroes) placed.push(h);
-
-  const tier1Templates = [
-    { type: 'A', scale: 1.08 },
-    { type: 'B', scale: 1.04 },
-    { type: 'A', scale: 1.12 },
-    { type: 'C', scale: 1.02 },
-    { type: 'B', scale: 1.00 },
-    { type: 'A', scale: 1.06 },
-  ];
-  const tier2Templates = [
-    { type: 'A', scale: 1.06 },
-    { type: 'B', scale: 1.00 },
-    { type: 'D', scale: 0.94 },
-    { type: 'C', scale: 1.02 },
-    { type: 'A', scale: 1.04 },
-  ];
-
-  let idx = 0;
-  for (const lot of BUILDING_LOTS) {
-    const added = placeRowAlongLot(lot, lot.tier === 'tier2' ? tier2Templates : tier1Templates, placed, idx);
-    idx += added.length + 1;
+  // 1. Place curated boulevard, plaza & landmark mega-compounds first
+  for (let i = 0; i < CURATED_COMPOUND_SLOTS.length; i++) {
+    const slot = CURATED_COMPOUND_SLOTS[i];
+    const raw = ARCH_RAW_SPECS[slot.archId];
+    const s = slot.scale || 1.04;
+    const rot = slot.rotDeg * DEG2RAD;
+    const cand = {
+      lx: slot.lx,
+      lz: slot.lz,
+      w: Number((raw.footW * s).toFixed(2)),
+      d: Number((raw.footD * s).toFixed(2)),
+      tier: slot.tier,
+      district: slot.district,
+      clusterId: slot.clusterId,
+      clusterShape: 'CURATED',
+      rot,
+      facingX: Math.sin(rot),
+      facingZ: Math.cos(rot),
+      type: slot.type || (slot.archId === 'estate_skybridge' ? 'D' : slot.archId === 'inn_u_court' ? 'C' : slot.archId === 'guild_l_wing' ? 'B' : slot.archId === 'keep_watchtower' ? 'E' : 'A'),
+      id: slot.id || '',
+      archId: slot.archId,
+      isHero: Boolean(slot.isHero),
+      isAnnex: false,
+      roof: slot.roof === 'teal' ? 'teal' : 'terracotta',
+      roofHex: slot.roof === 'teal' ? NOBLE_ROOF_HEXES[i % NOBLE_ROOF_HEXES.length] : pickTerracottaHex(i),
+      wingRoof: slot.roof,
+      accentRoof: 'terracotta',
+      totalScale: s,
+      scale: s,
+      targetRoofH: Number((raw.roofH * s).toFixed(2)),
+      heightMul: 1.0,
+      offsetY: 0,
+      ivy: true,
+      smoke: slot.type === 'E',
+      lotId: slot.clusterId,
+    };
+    if (isBoxClearOfObstacles(cand, placed, { pad: 0.9, wallMinDist: 10.5 })) {
+      placed.push(cand);
+    }
   }
 
-  // Deterministic secondary infill pass along calm inner courtyard rows (ZERO overlap, ZERO random!)
-  // Guarantees dense >= 92-104 cozy Mondstadt silhouette matching reference map!
-  const infillSteps = [
-    { tier: 'tier1', xMin: -148, xMax: 148, zMin: -22, zMax: 168 },
-    { tier: 'tier2', xMin: -140, xMax: 148, zMin: -132, zMax: -38 },
+  // 2. Systematic non-overlapping street-aligned compound fill across West, East, SW, SE & Tier 2 blocks
+  //    Produces ~58–74 grand multi-wing compounds (~170–200 equivalent sub-facades!), ZERO overlaps!
+  const TARGET_COMPOUNDS = 74;
+  const zones = [
+    { id: 'east_mid', xMin: 46, xMax: 146, zMin: -12, zMax: 152, stepX: 22, stepZ: 20, tier: 'tier1', district: 'fountain_plaza', roofStyle: 'terracotta' },
+    { id: 'west_mid', xMin: -146, xMax: -46, zMin: -12, zMax: 154, stepX: 22, stepZ: 20, tier: 'tier1', district: 'artisan_outer', roofStyle: 'terracotta' },
+    { id: 'east_t2', xMin: 48, xMax: 144, zMin: -126, zMax: -48, stepX: 22, stepZ: 20, tier: 'tier2', district: 'noble_cathedral', roofStyle: 'noble' },
+    { id: 'west_t2', xMin: -136, xMax: -34, zMin: -130, zMax: -48, stepX: 22, stepZ: 20, tier: 'tier2', district: 'noble_cathedral', roofStyle: 'noble' },
+    // Second finer pass catching remaining open cobblestone pockets
+    { id: 'east_infill', xMin: 38, xMax: 152, zMin: 6, zMax: 162, stepX: 17, stepZ: 17, tier: 'tier1', district: 'fountain_plaza', roofStyle: 'terracotta' },
+    { id: 'west_infill', xMin: -152, xMax: -38, zMin: 6, zMax: 162, stepX: 17, stepZ: 17, tier: 'tier1', district: 'artisan_outer', roofStyle: 'terracotta' },
   ];
-  for (const zone of infillSteps) {
-    for (let lz = zone.zMin; lz <= zone.zMax; lz += 11.2) {
-      for (let lx = zone.xMin; lx <= zone.xMax; lx += 11.4) {
-        if (placed.length >= 104) break;
-        const actualTier = pointInPolygonLocal(lx, lz, TIER2_POLYGON_LOCAL, 0) ? 'tier2' : 'tier1';
-        if (actualTier !== zone.tier) continue;
-        const tmpl = (Math.abs(Math.round(lx + lz)) % 5 === 0) ? 'C' : 'A';
-        const base = HOUSE_TEMPLATE_SIZES[tmpl];
-        const scale = 0.98;
-        const rot = Math.abs(lx) < 28 ? (lx < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) : (lz < -32 ? 0 : Math.PI);
-        const hi = seededHash(placed.length * 19 + Math.round(lx) * 7 + Math.round(lz) * 13);
-        const hr = seededHash(placed.length * 37 + Math.round(lx) * 11);
-        const roofChoice = hr < 0.65 ? 'terracotta' : hr < 0.87 ? 'teal' : 'woodBrown';
-        const cand = {
-          lx: Number((lx + (hi - 0.5) * 1.4).toFixed(1)),
-          lz: Number((lz + (hr - 0.5) * 1.4).toFixed(1)),
-          w: base.w * scale,
-          d: base.d * scale,
-          tier: zone.tier,
-          rot: Number((rot + (hi - 0.5) * 0.06).toFixed(2)),
-          facingX: Math.sin(rot),
-          facingZ: Math.cos(rot),
-          type: tmpl,
-          roof: roofChoice,
-          wingRoof: ROOF_PATTERN[(placed.length + 2) % ROOF_PATTERN.length],
-          accentRoof: 'terracotta',
-          scale: Number((scale * (0.95 + hi * 0.14)).toFixed(2)),
-          ivy: hi < 0.35,
-          smoke: placed.length % 12 === 0,
-          lotId: 'infill',
-        };
-        if (isBoxClearOfObstacles(cand, placed, { pad: 0.45 })) {
-          placed.push(cand);
+
+  const archCycle = [
+    'townhouse_row_stepped',
+    'guild_l_wing',
+    'estate_skybridge',
+    'inn_u_court',
+    'guild_l_wing',
+    'keep_watchtower',
+    'townhouse_row_stepped',
+    'estate_skybridge',
+  ];
+  const cardinalRots = [0, 90, 180, 270];
+
+  let seq = 0;
+  for (let zi = 0; zi < zones.length && placed.length < TARGET_COMPOUNDS; zi++) {
+    const z = zones[zi];
+    for (let lx = z.xMin; lx <= z.xMax && placed.length < TARGET_COMPOUNDS; lx += z.stepX) {
+      for (let lz = z.zMin; lz <= z.zMax && placed.length < TARGET_COMPOUNDS; lz += z.stepZ) {
+        seq++;
+        const h1 = seededHash(seq * 17.3 + zi * 41);
+        const h2 = seededHash(seq * 29.7 + zi * 13);
+        const jx = Number((lx + (h1 - 0.5) * 6.0).toFixed(2));
+        const jz = Number((lz + (h2 - 0.5) * 5.0).toFixed(2));
+
+        // Prefer compact footprint on tight infill pass
+        const rawArch = zi >= 4
+          ? (seq % 2 === 0 ? 'guild_l_wing' : 'keep_watchtower')
+          : archCycle[seq % archCycle.length];
+        const raw = ARCH_RAW_SPECS[rawArch];
+        const baseScale = rawArch === 'keep_watchtower'
+          ? 1.0 + h1 * 0.14
+          : 0.96 + h2 * 0.14;
+
+        // Try cardinal street-aligned rotations (0°, 90°, 180°, 270°) to maximize fit cleanly
+        let accepted = null;
+        const startRotIdx = seq % 4;
+        for (let ri = 0; ri < 4; ri++) {
+          const deg = cardinalRots[(startRotIdx + ri) % 4];
+          const rot = deg * DEG2RAD;
+          const isNoble = z.roofStyle === 'noble' && h1 > 0.25;
+          const cand = {
+            lx: jx,
+            lz: jz,
+            w: Number((raw.footW * baseScale).toFixed(2)),
+            d: Number((raw.footD * baseScale).toFixed(2)),
+            tier: z.tier,
+            district: z.district,
+            clusterId: z.id,
+            clusterShape: 'MEGA_BLOCK',
+            rot,
+            facingX: Math.sin(rot),
+            facingZ: Math.cos(rot),
+            type: rawArch === 'estate_skybridge' ? 'D' : rawArch === 'inn_u_court' ? 'C' : rawArch === 'guild_l_wing' ? 'B' : rawArch === 'keep_watchtower' ? 'E' : 'A',
+            archId: rawArch,
+            isAnnex: false,
+            roof: isNoble ? 'teal' : 'terracotta',
+            roofHex: isNoble ? NOBLE_ROOF_HEXES[seq % NOBLE_ROOF_HEXES.length] : pickTerracottaHex(seq),
+            wingRoof: isNoble ? 'teal' : 'terracotta',
+            accentRoof: 'terracotta',
+            totalScale: Number(baseScale.toFixed(3)),
+            scale: Number(baseScale.toFixed(3)),
+            targetRoofH: Number((raw.roofH * baseScale).toFixed(2)),
+            heightMul: 1.0,
+            offsetY: 0,
+            ivy: h2 < 0.72,
+            smoke: rawArch === 'inn_u_court' && seq % 3 === 0,
+            lotId: z.id,
+          };
+          if (isBoxClearOfObstacles(cand, placed, { pad: 1.5, wallMinDist: 11.5 })) {
+            accepted = cand;
+            break;
+          }
+        }
+        if (accepted) {
+          placed.push(accepted);
+          if (placed.length % 4 === 0) {
+            _courtyardSlots.push({
+              lx: Number((accepted.lx + accepted.facingX * 9.0).toFixed(1)),
+              lz: Number((accepted.lz + accepted.facingZ * 9.0).toFixed(1)),
+              tier: accepted.tier,
+              district: accepted.district,
+              clusterId: accepted.clusterId,
+              radius: 5.5,
+            });
+          }
+          _roofClusterAnchors.push({
+            lx: accepted.lx,
+            lz: accepted.lz,
+            y: getTierYByName(accepted.tier) + accepted.targetRoofH * 0.85,
+            clusterId: accepted.clusterId,
+            district: accepted.district,
+            rot: accepted.rot,
+          });
+        } else if (isInsideMainWallLocal(jx, jz, -10.0) && _alleyCornerSlots.length < 36) {
+          _alleyCornerSlots.push({ lx: jx, lz: jz, tier: z.tier, district: z.district });
         }
       }
     }
   }
 
-  // Cap smoke chimneys to 10 evenly distributed roofs
-  let smokeCount = 0;
-  for (const b of placed) {
-    if (b.type === 'E') {
-      b.smoke = true;
-      smokeCount++;
-    } else if (b.smoke && smokeCount < 10) {
-      smokeCount++;
-    } else {
-      b.smoke = false;
+  for (let i = 0; i < zones.length; i++) {
+    const cnt = placed.filter((b) => b.clusterId === zones[i].id).length;
+    if (cnt > 0) {
+      _clusterMeta.push({ id: zones[i].id, shape: 'MEGA_BLOCK', count: cnt, tier: zones[i].tier, district: zones[i].district });
     }
   }
 
   return placed;
 }
 
-export const BUILDINGS_LOCAL = buildCityBuildings();
+const _rawBuildings = buildCityBuildings();
+export const BUILDINGS_LOCAL = _rawBuildings;
+export const TERRACE_PLATFORMS_LOCAL = [];
+export const CITY_LAYOUT_FILTER_AUDIT = {
+  beforeCount: _rawBuildings.length,
+  removedByWallBuffer: 0,
+  removedByGreenTerraceRule: 0,
+  removedByRoadOrLandmark: 0,
+  removedCount: 0,
+  remainingCount: _rawBuildings.length,
+  orphanTerraceSlabsRemoved: 0,
+  guardTriggered: false,
+};
+export const CLUSTER_META = _clusterMeta;
+export const courtyardSlots = _courtyardSlots.filter((cs) =>
+  distToPolygonEdgeLocal(cs.lx, cs.lz, WALL_POLYGON_LOCAL) >= 12.0
+);
+export const alleyCornerSlots = _alleyCornerSlots.filter((al) =>
+  distToPolygonEdgeLocal(al.lx, al.lz, WALL_POLYGON_LOCAL) >= 12.0
+);
+export const roofClusterAnchors = _roofClusterAnchors;
+
+/**
+ * Pure geometric audit for verifying monumental scale, wall proportions, and non-grid Mondstadt layout.
+ */
+export function computeLayoutAntiGridMetrics(list = BUILDINGS_LOCAL) {
+  const uniqueAngles = new Set();
+  const angleBins15 = new Map();
+  let closePairHouses = 0;
+  let terracottaCount = 0;
+  let nobleOrWoodCount = 0;
+  let heightSum = 0;
+  let maxHouseH = 0;
+  let cottageRatioSum = 0;
+  let cottageCount = 0;
+  let largeRatioSum = 0;
+  let largeCount = 0;
+  let insideWallOrRoadFail = 0;
+  let footprintAreaSum = 0;
+
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    const degNorm = (((a.rot * 180) / Math.PI) % 360 + 360) % 360;
+    const rounded1 = Math.round(degNorm);
+    const bin15 = (Math.round(degNorm / 15) * 15) % 360;
+    uniqueAngles.add(rounded1);
+    angleBins15.set(bin15, (angleBins15.get(bin15) || 0) + 1);
+
+    if (a.roof === 'terracotta') terracottaCount++;
+    else nobleOrWoodCount++;
+
+    const h = Number(a.targetRoofH || 0);
+    heightSum += h;
+    if (h > maxHouseH) maxHouseH = h;
+    const ratio = h / OUTER_WALL_GATE_HEIGHT;
+    if (a.archId === 'mod_cottage') {
+      cottageRatioSum += ratio;
+      cottageCount++;
+    } else {
+      largeRatioSum += ratio;
+      largeCount++;
+    }
+    footprintAreaSum += Number(a.w || 0) * Number(a.d || 0);
+
+    if (!isInsideMainWallLocal(a.lx, a.lz, 0)) insideWallOrRoadFail++;
+    for (let ri = 0; ri < ROADS.length; ri++) {
+      const r = ROADS[ri];
+      if (r.kind === 'road_main' && distToPolylineLocal(a.lx, a.lz, r.pts) < r.width * 0.42) {
+        insideWallOrRoadFail++;
+      }
+    }
+
+    // Estimate wall-to-wall gap to nearest neighbor
+    let minGap = Infinity;
+    for (let j = 0; j < list.length; j++) {
+      if (i === j) continue;
+      const b = list[j];
+      const dist = Math.hypot(a.lx - b.lx, a.lz - b.lz);
+      const avgRa = Math.max(a.w, a.d) * 0.45;
+      const avgRb = Math.max(b.w, b.d) * 0.45;
+      const gap = dist - (avgRa + avgRb);
+      if (gap < minGap) minGap = gap;
+    }
+    if (minGap <= 3.0) closePairHouses++;
+  }
+
+  let maxBinCount = 0;
+  let maxBinDeg = 0;
+  for (const [deg, cnt] of angleBins15.entries()) {
+    if (cnt > maxBinCount) {
+      maxBinCount = cnt;
+      maxBinDeg = deg;
+    }
+  }
+
+  return {
+    placedHouseCount: list.length,
+    avgHouseHeightMeters: list.length > 0 ? Number((heightSum / list.length).toFixed(2)) : 0,
+    maxHouseHeightMeters: Number(maxHouseH.toFixed(2)),
+    outerWallHeightMeters: OUTER_WALL_GATE_HEIGHT,
+    cottageWallRatioAvg: cottageCount > 0 ? Number((cottageRatioSum / cottageCount).toFixed(3)) : 0,
+    largeHouseWallRatioAvg: largeCount > 0 ? Number((largeRatioSum / largeCount).toFixed(3)) : 0,
+    footprintAreaM2: Math.round(footprintAreaSum),
+    insideWallOrRoadFail,
+    uniqueRotationAnglesCount: uniqueAngles.size,
+    maxAngleBinShare: list.length > 0 ? Number(((maxBinCount / list.length) * 100).toFixed(1)) : 0,
+    maxAngleBinDeg: maxBinDeg,
+    closePairShare: list.length > 0 ? Number(((closePairHouses / list.length) * 100).toFixed(1)) : 0,
+    clusterCount: _clusterMeta.length,
+    courtyardCount: _courtyardSlots.length,
+    terracottaShare: list.length > 0 ? Number(((terracottaCount / list.length) * 100).toFixed(1)) : 0,
+    nobleOrWoodShare: list.length > 0 ? Number(((nobleOrWoodCount / list.length) * 100).toFixed(1)) : 0,
+  };
+}
 
 // =========================================================================
 // MARKET STALLS, COOKING STALL, ALCHEMY STALL & QUEST BOARD (16 rich stalls)
@@ -923,7 +1078,7 @@ export function getCityWorldIcons() {
     { id: 'statue', kind: 'statue', label: 'Tượng Phong Thần', ...cityLocalToWorld(STATUE_PLAZA_LOCAL.lx, STATUE_PLAZA_LOCAL.lz) },
     { id: 'hq', kind: 'hq', label: 'Trụ sở Hiệp sĩ', ...cityLocalToWorld(KNIGHTS_HQ_LOCAL.lx, KNIGHTS_HQ_LOCAL.lz) },
     { id: 'waypoint', kind: 'waypoint', label: 'Điểm Dịch Chuyển', ...cityLocalToWorld(WAYPOINT_LOCAL.lx, WAYPOINT_LOCAL.lz) },
-    { id: 'fountain', kind: 'fountain', label: 'Đài Phun Nước', ...cityLocalToWorld(FOUNTAIN_LOCAL.lx, FOUNTAIN_LOCAL.lz) },
+    { id: 'fountain', kind: 'fountain', label: 'Đại Thụ Trung Tâm', ...cityLocalToWorld(PLAZA_CENTER.lx, PLAZA_CENTER.lz) },
     { id: 'forge', kind: 'forge', label: 'Xưởng Rèn', ...cityLocalToWorld(-52, 132) },
     { id: 'tavern', kind: 'tavern', label: 'Quán Rượu', ...cityLocalToWorld(106, 76) },
     { id: 'food', kind: 'food', label: 'Quán Ăn', ...cityLocalToWorld(25, 18) },

@@ -554,6 +554,8 @@ export const SETTLEMENT_LANDMARKS = [
   { id: 'city_overview', label: 'Toàn Cảnh Thành', color: '#f2e0a7', x: CITY_WORLD_CENTER.x, z: CITY_WORLD_CENTER.z },
   { id: 'city_topdown', label: 'Bản Đồ 3D Top-Down', color: '#7ee6e0', x: CITY_WORLD_CENTER.x, z: CITY_WORLD_CENTER.z },
   { id: 'city_street', label: 'Dạo Phố (1.8m)', color: '#ffe5a3', x: CITY_GATE_WORLD.x, z: CITY_GATE_WORLD.z },
+  { id: 'city_rooftops', label: 'Phố Cổ Mondstadt', color: '#e89b6b', x: CITY_WORLD_CENTER.x, z: CITY_WORLD_CENTER.z },
+  { id: 'world_tree_view', label: 'Đại Thụ Trung Tâm', color: '#a8e05a', x: CITY_WORLD_CENTER.x, z: CITY_WORLD_CENTER.z },
   { id: 'city_bridge', label: 'Cầu Thành', color: '#e5cf9c', x: CITY_BRIDGE_CENTER_WORLD.x, z: CITY_BRIDGE_CENTER_WORLD.z },
   { id: 'cathedral', label: 'Đại Giáo Đường', color: '#58b3c2', x: CITY_CATHEDRAL_WORLD.x, z: CITY_CATHEDRAL_WORLD.z },
   { id: 'windrise', label: 'Cây Đại Thụ', color: '#9de065', x: WINDRISE_TREE.x, z: WINDRISE_TREE.z },

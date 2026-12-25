@@ -266,9 +266,9 @@ function createPollenParticles(bokehTex) {
   };
 }
 
-const SHADOW_FRUSTUM_MIN = 48.0;
-const SHADOW_FRUSTUM_MAX = 165.0;
-const SHADOW_FRUSTUM_DEFAULT = 112.0;
+const SHADOW_FRUSTUM_MIN = 165.0;
+const SHADOW_FRUSTUM_MAX = 205.0;
+const SHADOW_FRUSTUM_DEFAULT = 170.0;
 const SHADOW_MAP_SIZE = 1024;
 let _currentFrustumHalf = SHADOW_FRUSTUM_DEFAULT;
 const _worldUp = new THREE.Vector3(0, 1, 0);
@@ -303,7 +303,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
   sunLight.shadow.camera.top = SHADOW_FRUSTUM_DEFAULT;
   sunLight.shadow.camera.bottom = -SHADOW_FRUSTUM_DEFAULT;
   sunLight.shadow.camera.near = 20;
-  sunLight.shadow.camera.far = 480;
+  sunLight.shadow.camera.far = 620;
   sunLight.shadow.bias = -0.0007;
   sunLight.shadow.normalBias = 0.06;
   sunLight.shadow.camera.updateProjectionMatrix();
@@ -382,7 +382,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
 
     hemiLight.color.copy(st.hemiSky);
     hemiLight.groundColor.copy(st.hemiGround);
-    hemiLight.intensity = st.hemiIntensity;
+    hemiLight.intensity = st.hemiIntensity * (st.presetId === 'night' ? 1.0 : 1.05);
 
     if (st.presetId && LIGHTING_PRESETS[st.presetId]) {
       currentPreset = LIGHTING_PRESETS[st.presetId];

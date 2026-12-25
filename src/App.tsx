@@ -107,6 +107,8 @@ const SETTLEMENT_ICONS: Record<string, typeof Landmark> = {
   city_overview: Compass,
   city_topdown: MapIcon,
   city_street: Home,
+  city_rooftops: Mountain,
+  world_tree_view: TreePine,
   city_bridge: Landmark,
   cathedral: Church,
   windrise: TreePine,
@@ -1086,7 +1088,7 @@ export default function App() {
           type="button"
           onClick={handleOpenShowroom}
           data-testid="showroom-camera-btn"
-          title="Nhảy camera tới Showroom 4 nhà Tudor + nóc tháp (?showroom=1)"
+          title="Nhảy camera tới Showroom 5 đại tổ hợp (?showroom=1)"
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
             showroomStatus.active
               ? 'bg-[var(--active-tab)] text-[var(--accent)] border-[var(--accent)]'

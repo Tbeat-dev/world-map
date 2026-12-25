@@ -90,41 +90,15 @@ export function createCityInterior(textures, options = {}) {
   }));
 
   // =========================================================================
-  // 1. CENTRAL FOUNTAIN PLAZA (0, 0) + 1.8m LOW-POLY HUMAN SCALE FIGURE
+  // 1. CENTRAL PLAZA (0, 0) — FOUNTAIN REMOVED FOR COLOSSAL WORLD TREE!
+  //    Brick circle floor, avenues, benches & street lamps stay untouched.
+  //    1.8m human scale figure pushed safely outside World Tree roots.
   // =========================================================================
   {
-    const f = new THREE.Group();
-    f.position.set(FOUNTAIN_LOCAL.lx, tier1Y, FOUNTAIN_LOCAL.lz);
-
-    const step1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(8.6, 9.2, 0.42, 16)), matStoneTrim);
-    step1.position.y = 0.21;
-    f.add(step1);
-    const basin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(7.2, 7.6, 1.35, 16)), matStoneDark);
-    basin.position.y = 0.92;
-    f.add(basin);
-    const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(7.1, 0.38, 6, 20)), matStoneTrim);
-    rim.rotation.x = Math.PI * 0.5;
-    rim.position.y = 1.6;
-    f.add(rim);
-    const water = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(6.7, 6.7, 0.22, 16)), matWater);
-    water.position.y = 1.48;
-    f.add(water);
-    const stem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 1.35, 3.8, 8)), matStoneTrim);
-    stem.position.y = 2.8;
-    f.add(stem);
-    const bowl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.6, 1.2, 0.8, 12)), matStoneTrim);
-    bowl.position.y = 4.6;
-    f.add(bowl);
-    const finial = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.85, 0)), matWater);
-    finial.position.y = 6.0;
-    f.add(finial);
-    group.add(f);
-    aoDiscRecords.push({ x: FOUNTAIN_LOCAL.lx, y: tier1Y + 0.03, z: FOUNTAIN_LOCAL.lz, r: 9.8 });
-
-    // Low-poly 1.8m human scale figure standing right in front of Fountain Square!
+    // Low-poly 1.8m human scale figure standing cleanly outside the World Tree root ring!
     const fig = new THREE.Group();
     fig.name = 'scale_figure_1_8m';
-    fig.position.set(0, tier1Y + 0.05, 12.2);
+    fig.position.set(0, tier1Y + 0.05, 16.2);
     const matBoots = trackMat(new THREE.MeshLambertMaterial({ color: 0x3b2c22 }));
     const matTunic = trackMat(new THREE.MeshLambertMaterial({ color: 0x2c6c9c }));
     const matCloak = trackMat(new THREE.MeshLambertMaterial({ color: 0xbf4138 }));
@@ -152,7 +126,7 @@ export function createCityInterior(textures, options = {}) {
     hair.position.set(0, 1.74, 0.01);
     fig.add(hair);
     group.add(fig);
-    aoDiscRecords.push({ x: 0, y: tier1Y + 0.04, z: 12.2, r: 0.75 });
+    aoDiscRecords.push({ x: 0, y: tier1Y + 0.04, z: 16.2, r: 0.75 });
   }
 
   // =========================================================================

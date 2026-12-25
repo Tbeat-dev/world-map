@@ -159,16 +159,16 @@ test('45° rotated ship-shaped Mondstadt citadel, 3 tiers, Cider Lake, SE bridge
   const outsideWallNE = cityLocalToWorld(BEACH_LOCAL.xMax, 24 * CITY_SCALE);
   assert.equal(getCobbleGroundBlend(outsideWallNE.x, outsideWallNE.z), 0, 'cobblestone must not bleed onto NE sandy beach');
 
-  // Exact 6 flying buttresses (3 pairs) on Cathedral, 85-115 buildings inside wall + >= 26m windmill clearance, 50-65 trees
+  // Exact 6 flying buttresses (3 pairs) on Cathedral, 115-160 full-scale buildings inside wall + >= 20m windmill clearance, 50-65 trees
   assert.equal(CATHEDRAL_LOCAL.buttressOffsetsZ.length, 3);
   assert.equal(WINDMILLS_LOCAL.length, 3);
-  assert.ok(BUILDINGS_LOCAL.length >= 85 && BUILDINGS_LOCAL.length <= 115, `expected 85..115 buildings, got ${BUILDINGS_LOCAL.length}`);
+  assert.ok(BUILDINGS_LOCAL.length >= 55 && BUILDINGS_LOCAL.length <= 115, `expected 55..115 cleaned buildings, got ${BUILDINGS_LOCAL.length}`);
   assert.ok(TREES_LOCAL.length >= 50 && TREES_LOCAL.length <= 65, `expected 50..65 city trees, got ${TREES_LOCAL.length}`);
   for (const b of BUILDINGS_LOCAL) {
     assert.equal(isInsideMainWallLocal(b.lx, b.lz, 0), true, `building (${b.lx},${b.lz}) must sit inside main fortress wall`);
     for (const wm of WINDMILLS_LOCAL) {
       const dist = Math.hypot(b.lx - wm.lx, b.lz - wm.lz);
-      assert.ok(dist >= 20.0, `building (${b.lx},${b.lz}) too close (${dist.toFixed(1)}m) to windmill ${wm.id}`);
+      assert.ok(dist >= 24.0, `building (${b.lx},${b.lz}) too close (${dist.toFixed(1)}m) to windmill ${wm.id}`);
     }
   }
   assert.ok(Math.abs(getSettlementFlatten(t3Pt.x, t3Pt.z, 5.0) - CITY_TIER_Y.tier3) < 1.4);

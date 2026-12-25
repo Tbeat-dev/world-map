@@ -373,21 +373,24 @@ export function createCityBuildingLibrary(textures) {
   const matWoodWarm = makeArchMat(texTimber, texTimberBump, 0.09, 0xd9b38a);
   const matWoodDoor = makeArchMat(texDoor, texDoorBump, 0.12, 0xffffff);
 
-  const matWindowDay = makeArchMat(texWindow, null, 0, 0xffffff);
-  const matWindowLit = makeArchMat(texWindow, null, 0, 0xffffff, {
-    emissive: new THREE.Color('#ffba47'),
+  const matWindowDay = makeArchMat(texWindow, null, 0, 0x223040);
+  const matWindowLit = makeArchMat(texWindow, null, 0, 0x1b2633, {
+    emissive: new THREE.Color('#c98a36'),
     ...(texWindowEmissive ? { emissiveMap: texWindowEmissive } : {}),
-    emissiveIntensity: 0.24,
+    emissiveIntensity: 0.04,
   });
   const matFlueDark = trackPlainMat(new THREE.MeshBasicMaterial({ color: 0x121418 }));
 
   const matRoofMap = {
-    terracotta: makeArchMat(texRoofAmber, texRoofAmberBump, 0.14, 0xffffff),
-    red: makeArchMat(texRoofRed, texRoofRedBump, 0.14, 0xffffff),
-    burgundy: makeArchMat(texRoofRed, texRoofRedBump, 0.14, 0xffffff),
-    teal: makeArchMat(texRoofSlate, texRoofSlateBump, 0.14, 0xffffff),
-    slate: makeArchMat(texRoofSlate, texRoofSlateBump, 0.14, 0xffffff),
-    woodBrown: makeArchMat(texRoofWood, texRoofWoodBump, 0.13, 0xffffff),
+    terracotta: makeArchMat(texRoofAmber, texRoofAmberBump, 0.14, 0xb84b30),
+    terracottaLight: makeArchMat(texRoofAmber, texRoofAmberBump, 0.14, 0xc45c38),
+    terracottaDeep: makeArchMat(texRoofAmber, texRoofAmberBump, 0.14, 0xa33f28),
+    terracottaDark: makeArchMat(texRoofAmber, texRoofAmberBump, 0.14, 0x8f3825),
+    red: makeArchMat(texRoofRed, texRoofRedBump, 0.14, 0xa33f28),
+    burgundy: makeArchMat(texRoofRed, texRoofRedBump, 0.14, 0x8f3825),
+    teal: makeArchMat(texRoofSlate, texRoofSlateBump, 0.14, 0x3c675b),
+    slate: makeArchMat(texRoofSlate, texRoofSlateBump, 0.14, 0x4a786a),
+    woodBrown: makeArchMat(texRoofWood, texRoofWoodBump, 0.13, 0x5e4332),
   };
 
   // Secondary prop materials (all vertexColors: false)
@@ -1746,22 +1749,22 @@ export function createCityBuildingLibrary(textures) {
 
   function syncAtmosphere(preset) {
     if (preset.id === 'night') {
-      matWindowLit.emissiveIntensity = 1.65;
+      matWindowLit.emissiveIntensity = 0.45;
       matLampGlow.color.set('#ffebaa');
       matEmberGlow.color.set('#ff9933');
       matEmberCore.color.set('#fff08a');
     } else if (preset.id === 'golden') {
-      matWindowLit.emissiveIntensity = 0.95;
+      matWindowLit.emissiveIntensity = 0.24;
       matLampGlow.color.set('#ffe299');
       matEmberGlow.color.set('#ff8229');
       matEmberCore.color.set('#ffd966');
     } else if (preset.id === 'morning') {
-      matWindowLit.emissiveIntensity = 0.36;
+      matWindowLit.emissiveIntensity = 0.05;
       matLampGlow.color.set('#ffdd85');
       matEmberGlow.color.set('#ff7024');
       matEmberCore.color.set('#ffc64b');
     } else {
-      matWindowLit.emissiveIntensity = 0.18;
+      matWindowLit.emissiveIntensity = 0.04;
       matLampGlow.color.set('#ffd270');
       matEmberGlow.color.set('#ff6b21');
       matEmberCore.color.set('#ffbd45');

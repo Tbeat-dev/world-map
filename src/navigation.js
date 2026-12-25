@@ -18,6 +18,7 @@ import { WORLD_HALF, SEA_LEVEL, getTerrainHeight } from './terrain.js';
  */
 export const CAMERA_OPTIMIZER_PRESETS = {
   city_street: { nearRadius: 55, midRadius: 150, farCullRadius: 310, blurStrength: 0.85, blurPresetId: 'strong' },
+  city_rooftops: { nearRadius: 115, midRadius: 270, farCullRadius: 620, blurStrength: 0.36, blurPresetId: 'light' },
   banyan_under: { nearRadius: 55, midRadius: 150, farCullRadius: 310, blurStrength: 0.85, blurPresetId: 'strong' },
   springvale: { nearRadius: 90, midRadius: 220, farCullRadius: 420, blurStrength: 0.65, blurPresetId: 'light' },
   dawn_winery: { nearRadius: 90, midRadius: 220, farCullRadius: 420, blurStrength: 0.65, blurPresetId: 'light' },

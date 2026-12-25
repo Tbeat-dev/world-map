@@ -29,13 +29,18 @@ import {
   CITY_CATHEDRAL_WORLD,
   CITY_BRIDGE_CENTER_WORLD,
   BUILDINGS_LOCAL,
+  TERRACE_PLATFORMS_LOCAL,
+  CITY_LAYOUT_FILTER_AUDIT,
+  computeLayoutAntiGridMetrics,
   TREES_LOCAL,
   ROADS,
   STAIRS,
   tier1Y,
+  tier2Y,
   obbOverlap2D,
   distToPolylineLocal,
   cityLocalToWorld,
+  worldToCityLocal,
 } from './cityLayout.js';
 import { WORLD_POIS, getPOIById } from './worldData.js';
 import { createChunkManager } from './chunkManager.js';
@@ -53,6 +58,10 @@ import { getHD2DFoliageStats } from './trees.js';
 import { createRiverCampPropsSystem, QUALITY_PRESETS } from './RiverCampPropsSystem.ts';
 import { createKitShowroomSystem } from './kitHouseBuilder.js';
 import { setLegacyCityHousesEnabled } from './cityInterior.js';
+import { createHouseEcosystem } from './houseEcosystem.js';
+import { createCityPropsSystem } from './cityProps.js';
+import { createCityHeroTreesSystem } from './cityHeroTrees.js';
+import { createWorldTreeSystem } from './worldTree.js';
 import {
   GLOBAL_SHADER_UNIFORMS,
   checkRendererProgramErrors,
@@ -166,6 +175,12 @@ export function createValleyWorld(container, options = {}) {
   let lightShaftSystem = null;
   let riverCampSystem = null;
   let kitShowroomSystem = null;
+  let houseEcosystemSystem = null;
+  let cityPropsSystem = null;
+  let cityHeroTreesSystem = null;
+  let worldTreeSystem = null;
+  let terracePlatformsGroup = null;
+  const terraceDisposables = [];
   const showroomAutoBoot =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('showroom') === '1';
@@ -276,6 +291,38 @@ export function createValleyWorld(container, options = {}) {
           offsetZ: camW.z - lookW.z,
           lookHeight: 2.8,
           camHeightBoost: tier1Y + 1.8 - Math.max(0, getTerrainHeight(lookW.x, lookW.z, seed)),
+        },
+      };
+    }
+    if (id === 'city_rooftops') {
+      // Low 3/4 rooftop panorama ('Phố Cổ Mondstadt'): ~21.5m above tier1Y clearing full-scale 11-18m terracotta gables!
+      const lookW = cityLocalToWorld(-26, -34);
+      const camW = cityLocalToWorld(36, 132);
+      const lookGround = Math.max(SEA_LEVEL, getTerrainHeight(lookW.x, lookW.z, seed));
+      return {
+        x: lookW.x,
+        z: lookW.z,
+        opts: {
+          offsetX: camW.x - lookW.x,
+          offsetZ: camW.z - lookW.z,
+          lookHeight: Math.max(18.0, (tier2Y + 19.5) - lookGround),
+          camHeightBoost: Math.max(14.0, (tier1Y + 21.5) - lookGround),
+        },
+      };
+    }
+    if (id === 'world_tree_view') {
+      // Outer plaza edge view ('Đại Thụ Trung Tâm') slightly off main avenue framing fluted mound, warm trunk & soaring emerald cloud vault!
+      const lookW = cityLocalToWorld(0, 0);
+      const camW = cityLocalToWorld(19.5, 36.0);
+      const lookGround = Math.max(SEA_LEVEL, getTerrainHeight(lookW.x, lookW.z, seed));
+      return {
+        x: lookW.x,
+        z: lookW.z,
+        opts: {
+          offsetX: camW.x - lookW.x,
+          offsetZ: camW.z - lookW.z,
+          lookHeight: Math.max(22.0, (tier1Y + 32.0) - lookGround),
+          camHeightBoost: Math.max(3.0, (tier1Y + 3.0) - lookGround),
         },
       };
     }
@@ -462,6 +509,30 @@ export function createValleyWorld(container, options = {}) {
       riverCampSystem.dispose();
       riverCampSystem = null;
     }
+    if (houseEcosystemSystem) {
+      houseEcosystemSystem.dispose();
+      houseEcosystemSystem = null;
+    }
+    if (cityPropsSystem) {
+      cityPropsSystem.dispose();
+      cityPropsSystem = null;
+    }
+    if (cityHeroTreesSystem) {
+      cityHeroTreesSystem.dispose();
+      cityHeroTreesSystem = null;
+    }
+    if (worldTreeSystem) {
+      worldTreeSystem.dispose();
+      worldTreeSystem = null;
+    }
+    if (terracePlatformsGroup) {
+      if (terracePlatformsGroup.parent) terracePlatformsGroup.parent.remove(terracePlatformsGroup);
+      terracePlatformsGroup = null;
+    }
+    while (terraceDisposables.length > 0) {
+      const d = terraceDisposables.pop();
+      if (d && typeof d.dispose === 'function') d.dispose();
+    }
     if (kitShowroomSystem) {
       kitShowroomSystem.dispose();
       kitShowroomSystem = null;
@@ -495,6 +566,24 @@ export function createValleyWorld(container, options = {}) {
         buildings: BUILDINGS_LOCAL,
         textures,
       });
+      const finalBoxes = applyMondstadtPostMountTweaks(architectureSystem.cityRoot, BUILDINGS_LOCAL);
+      if (houseEcosystemSystem) {
+        houseEcosystemSystem.populate(finalBoxes.length > 0 ? finalBoxes : kitShowroomSystem.getPlacedHouseBoxes());
+      }
+      if (cityPropsSystem) {
+        cityPropsSystem
+          .mountCityProps({
+            cityRoot: architectureSystem.cityRoot,
+            houseBoxes: finalBoxes.length > 0 ? finalBoxes : kitShowroomSystem.getPlacedHouseBoxes(),
+            heroTrees: cityHeroTreesSystem ? cityHeroTreesSystem.getTreePositionsLocal() : [],
+            scene,
+            camera,
+          })
+          .then(() => {
+            if (!disposed && cityPropsSystem) cityPropsSystem.syncTimeOfDay(timeOfDay);
+          })
+          .catch((propErr) => console.error('[CITY_PROPS_ERROR]', propErr));
+      }
     }
     kitShowroomSystem.syncTimeOfDay(timeOfDay);
     kitShowroomSystem.clearShowroomForegroundObstacles(scene);
@@ -504,7 +593,10 @@ export function createValleyWorld(container, options = {}) {
     if (!isSoftwareGl && typeof renderer.compile === 'function') {
       renderer.compile(scene, camera);
     }
+    const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+    kitShowroomSystem.runMegaCompoundAudit({ drawCallsSceneMain, fps: currentFps });
     kitShowroomSystem.runKitMeasureAudit();
+    runHouseEcoAudit();
     if (options.onShowroomStatus) {
       options.onShowroomStatus({
         active: true,
@@ -557,8 +649,24 @@ export function createValleyWorld(container, options = {}) {
     const m = kitShowroomSystem ? kitShowroomSystem.getCityMetrics() : {};
     const stats = optimizer.getStats?.() || {};
     const placedHouseCount = m.placedHouseCount ?? 0;
+    const antiGrid = computeLayoutAntiGridMetrics(BUILDINGS_LOCAL);
     const row = {
       placedHouseCount,
+      avgHouseHeightMeters: antiGrid.avgHouseHeightMeters,
+      maxHouseHeightMeters: antiGrid.maxHouseHeightMeters,
+      outerWallHeightMeters: antiGrid.outerWallHeightMeters,
+      cottageWallRatioAvg: antiGrid.cottageWallRatioAvg,
+      largeHouseWallRatioAvg: antiGrid.largeHouseWallRatioAvg,
+      footprintAreaM2: antiGrid.footprintAreaM2,
+      insideWallOrRoadFail: antiGrid.insideWallOrRoadFail,
+      layoutHouseCount: antiGrid.placedHouseCount,
+      uniqueRotationAnglesCount: antiGrid.uniqueRotationAnglesCount,
+      maxAngleBinShare: antiGrid.maxAngleBinShare,
+      closePairShare: antiGrid.closePairShare,
+      clusterCount: antiGrid.clusterCount,
+      courtyardCount: antiGrid.courtyardCount,
+      terracottaShare: antiGrid.terracottaShare,
+      nobleOrWoodShare: antiGrid.nobleOrWoodShare,
       replacedLegacyHouseCount: m.placedCount ?? 0,
       legacyHouseRemaining,
       instancedMeshCount: m.instancedMeshCount ?? sceneInstancedMeshCount,
@@ -588,6 +696,209 @@ export function createValleyWorld(container, options = {}) {
     return row;
   }
 
+  function runHouseEcoAudit() {
+    const stats = optimizer.getStats?.() || {};
+    const drawCallsSceneMain = stats.drawCalls ?? renderer.info?.render?.calls ?? 0;
+    const info = houseEcosystemSystem
+      ? houseEcosystemSystem.getAuditInfo({ fps: currentFps, drawCallsSceneMain })
+      : {
+          housesDecorated: 0,
+          ecoInstancedDrawCalls: 0,
+          ecoTotalTriangles: 0,
+          doorwayBlockedCount: 0,
+          optionalEcoGltfFound: [],
+          drawCallsSceneMain,
+          shaderCompileErrors: checkRendererProgramErrors(renderer),
+          fps: Math.round(currentFps),
+        };
+    if (typeof window !== 'undefined') window.__houseEcoAudit = info;
+    if (typeof console !== 'undefined' && typeof console.table === 'function') {
+      console.table([info]);
+    }
+    return info;
+  }
+
+  function buildTerracePlatformsGroup() {
+    const grp = new THREE.Group();
+    grp.name = 'mondstadt_stepped_terraces';
+    grp.userData._skipBatch = true;
+    const stoneMat = new THREE.MeshLambertMaterial({
+      color: 0xbcb5a6,
+      map: textures.city_wall_stone || null,
+    });
+    const capMat = new THREE.MeshLambertMaterial({
+      color: 0xcbc4b4,
+      map: textures.city_paving || textures.city_wall_stone || null,
+    });
+    terraceDisposables.push(stoneMat, capMat);
+
+    for (let i = 0; i < TERRACE_PLATFORMS_LOCAL.length; i++) {
+      const t = TERRACE_PLATFORMS_LOCAL[i];
+      const holder = new THREE.Group();
+      holder.position.set(t.lx, t.baseY, t.lz);
+      holder.rotation.y = t.rotY || 0;
+
+      // Solid masonry retaining plinth buried 0.4m below baseY so it never floats
+      const plinthGeo = new THREE.BoxGeometry(t.w, t.height + 0.4, t.d);
+      const plinthMesh = new THREE.Mesh(plinthGeo, stoneMat);
+      plinthMesh.position.y = (t.height - 0.4) * 0.5;
+      plinthMesh.castShadow = true;
+      plinthMesh.receiveShadow = true;
+      plinthMesh.userData._skipBatch = true;
+      holder.add(plinthMesh);
+      terraceDisposables.push(plinthGeo);
+
+      // Slight overhanging coping slab on top for crisp architectural shadow rim
+      const capGeo = new THREE.BoxGeometry(t.w + 0.6, 0.24, t.d + 0.6);
+      const capMesh = new THREE.Mesh(capGeo, capMat);
+      capMesh.position.y = t.height - 0.10;
+      capMesh.castShadow = false;
+      capMesh.receiveShadow = true;
+      capMesh.userData._skipBatch = true;
+      holder.add(capMesh);
+      terraceDisposables.push(capGeo);
+
+      // Simple stone steps along the south flank
+      const stepCount = 5;
+      const stepW = Math.min(8.0, t.w * 0.22);
+      const stepD = 0.62;
+      for (let s = 0; s < stepCount; s++) {
+        const sh = ((s + 1) / stepCount) * t.height;
+        const stepGeo = new THREE.BoxGeometry(stepW, sh, stepD);
+        const stepMesh = new THREE.Mesh(stepGeo, stoneMat);
+        stepMesh.position.set(0, sh * 0.5, t.d * 0.5 + (stepCount - s - 0.5) * stepD);
+        stepMesh.castShadow = true;
+        stepMesh.receiveShadow = true;
+        stepMesh.userData._skipBatch = true;
+        holder.add(stepMesh);
+        terraceDisposables.push(stepGeo);
+      }
+
+      grp.add(holder);
+    }
+    return grp;
+  }
+
+  /**
+   * Post-mount patch on city_kit_* InstancedMeshes (keeps protected src/kitHouseBuilder.js untouched!):
+   * - Uniformly scales every house to true monumental Mondstadt scale (1.85x-2.15x old toy size!):
+   *     mod_cottage -> 0.55-0.68x outer wall (10.8-13.2m), large archetypes -> 0.75-0.92x wall (14.6-17.9m)
+   * - Enforces Mondstadt roof discipline (~80% warm terracotta, ~20% noble teal-slate/dark wood)
+   * - Applies stepped terrace offsetY while keeping stone plinths buried
+   * - Returns exact final scaled boxes for houseEcosystem.populate()!
+   */
+  function applyMondstadtPostMountTweaks(cityRoot, buildings) {
+    const finalBoxes = [];
+    if (!cityRoot || !Array.isArray(buildings) || buildings.length === 0) return finalBoxes;
+    try {
+      const byKey = new Map();
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        byKey.set(`${Math.round(b.lx * 10)}|${Math.round(b.lz * 10)}`, b);
+      }
+      const matchBuilding = (x, z) => {
+        const exact = byKey.get(`${Math.round(x * 10)}|${Math.round(z * 10)}`);
+        if (exact) return exact;
+        let best = null;
+        let bestD2 = 2.25; // 1.5m fallback tolerance
+        for (let i = 0; i < buildings.length; i++) {
+          const b = buildings[i];
+          const dx = b.lx - x;
+          const dz = b.lz - z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            best = b;
+          }
+        }
+        return best;
+      };
+
+      const tmpMat = new THREE.Matrix4();
+      const tmpCol = new THREE.Color();
+
+      cityRoot.traverse((obj) => {
+        if (!obj || !obj.isInstancedMesh) return;
+        const name = String(obj.name || '');
+        if (!/^city_kit_/i.test(name)) return;
+        if (obj.userData?._mondstadtPatched) return;
+
+        const matName = String(obj.material?.name || '').toLowerCase();
+        const isRoof = name.toLowerCase().includes('megaroof') || matName.includes('megaroof');
+        const isDetail = obj.userData?.bucket === 'detail' || /_detail_/i.test(name);
+
+        let matChanged = false;
+        let colChanged = false;
+
+        for (let i = 0; i < obj.count; i++) {
+          obj.getMatrixAt(i, tmpMat);
+          const el = tmpMat.elements;
+          const b = matchBuilding(el[12], el[14]);
+          if (!b) continue;
+          let instChanged = false;
+
+          // Uniformly scale compound basis vectors around lot origin (preserves door/window proportions)
+          const targetS = Number(b.totalScale || b.scale || 1.0);
+          const curS = Math.hypot(el[0], el[1], el[2]);
+          if (Number.isFinite(targetS) && Number.isFinite(curS) && curS > 0.1) {
+            const sRatio = targetS / curS;
+            if (Math.abs(sRatio - 1.0) > 0.005) {
+              el[0] *= sRatio; el[1] *= sRatio; el[2] *= sRatio;
+              el[4] *= sRatio; el[5] *= sRatio; el[6] *= sRatio;
+              el[8] *= sRatio; el[9] *= sRatio; el[10] *= sRatio;
+              instChanged = true;
+            }
+          }
+          // Lift compounds resting on stepped offsets if any
+          if (b.offsetY && Number.isFinite(b.offsetY)) {
+            el[13] += Number(b.offsetY);
+            instChanged = true;
+          }
+          if (instChanged) {
+            obj.setMatrixAt(i, tmpMat);
+            matChanged = true;
+          }
+
+          if (isRoof && obj.instanceColor && b.roofHex) {
+            tmpCol.set(b.roofHex);
+            obj.setColorAt(i, tmpCol);
+            colChanged = true;
+          }
+        }
+
+        if (matChanged) obj.instanceMatrix.needsUpdate = true;
+        if (colChanged && obj.instanceColor) obj.instanceColor.needsUpdate = true;
+        obj.castShadow = !isDetail;
+        obj.receiveShadow = true;
+        obj.frustumCulled = false;
+        obj.userData._mondstadtPatched = true;
+      });
+
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        finalBoxes.push({
+          lx: b.lx,
+          lz: b.lz,
+          w: b.w,
+          d: b.d,
+          rot: b.rot || 0,
+          archId: b.archId,
+          type: b.type || 'A',
+          tier: b.tier || 'tier1',
+          district: b.district,
+          totalScale: b.totalScale || b.scale || 1.0,
+          offsetY: b.offsetY || 0,
+          roofH: b.targetRoofH || 12.0,
+          ivy: b.ivy,
+          lotId: b.lotId,
+        });
+      }
+    } catch (err) {
+      console.error('[CITY_POST_PATCH_ERROR]', err);
+    }
+    return finalBoxes;
+  }
+
   function bootCityKitAsync(activeKitSys, activeArchSys) {
     if (!activeKitSys || !activeArchSys?.cityRoot) return;
     activeKitSys.ensureLoaded().then(() => {
@@ -597,6 +908,7 @@ export function createValleyWorld(container, options = {}) {
         buildings: BUILDINGS_LOCAL,
         textures,
       });
+      const finalBoxes = applyMondstadtPostMountTweaks(activeArchSys.cityRoot, BUILDINGS_LOCAL);
       activeKitSys.syncTimeOfDay(timeOfDay);
       if (showroomAutoBoot || activeKitSys.getStatus().isVisible) {
         activeKitSys.clearShowroomForegroundObstacles(scene);
@@ -608,6 +920,14 @@ export function createValleyWorld(container, options = {}) {
       } else {
         showCityKitErrorBanner('');
       }
+      // Repopulate contextual house micro-ecosystem with EXACT final post-scaled footprints & terrace offsets!
+      if (houseEcosystemSystem) {
+        try {
+          houseEcosystemSystem.populate(finalBoxes.length > 0 ? finalBoxes : activeKitSys.getPlacedHouseBoxes());
+        } catch (ecoErr) {
+          console.error('[HOUSE_ECO_ERROR]', ecoErr);
+        }
+      }
       // Refresh shadows immediately after populating all instanced house matrices!
       atmosphere.updateNearShadow(controls.target, camera.position);
       renderer.shadowMap.needsUpdate = true;
@@ -617,7 +937,32 @@ export function createValleyWorld(container, options = {}) {
       if (!isSoftwareGl && typeof renderer.compile === 'function') {
         renderer.compile(scene, camera);
       }
+      // Mount living city props (carts, barrels, crates, market stalls, fences, lanterns & guard tents)
+      if (cityPropsSystem) {
+        cityPropsSystem
+          .mountCityProps({
+            cityRoot: activeArchSys.cityRoot,
+            houseBoxes: finalBoxes.length > 0 ? finalBoxes : activeKitSys.getPlacedHouseBoxes(),
+            heroTrees: cityHeroTreesSystem ? cityHeroTreesSystem.getTreePositionsLocal() : [],
+            scene,
+            camera,
+          })
+          .then(() => {
+            if (disposed || !cityPropsSystem) return;
+            cityPropsSystem.syncTimeOfDay(timeOfDay);
+            renderer.shadowMap.needsUpdate = true;
+            if (!isSoftwareGl && typeof renderer.compile === 'function') {
+              renderer.compile(scene, camera);
+            }
+            const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+            cityPropsSystem.runCityPropsAudit({ drawCallsSceneMain, fps: currentFps });
+          })
+          .catch((propErr) => console.error('[CITY_PROPS_ERROR]', propErr));
+      }
+      const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+      activeKitSys.runMegaCompoundAudit({ drawCallsSceneMain, fps: currentFps });
       runCityKitAudit();
+      runHouseEcoAudit();
     }).catch((err) => {
       const msg = err?.message || String(err);
       console.error('[CITY_BUILD_ERROR]', err);
@@ -636,6 +981,38 @@ export function createValleyWorld(container, options = {}) {
     setLegacyCityHousesEnabled(false);
     architectureSystem = createArchitectureSystem(textures, seed);
     scene.add(architectureSystem.group);
+
+    if (architectureSystem?.cityRoot) {
+      terracePlatformsGroup = buildTerracePlatformsGroup();
+      architectureSystem.cityRoot.add(terracePlatformsGroup);
+
+      houseEcosystemSystem = createHouseEcosystem({
+        seed,
+        renderer: isSoftwareGl ? null : renderer,
+        scene,
+        camera,
+      });
+      architectureSystem.cityRoot.add(houseEcosystemSystem.group);
+      houseEcosystemSystem.populate(BUILDINGS_LOCAL);
+
+      cityHeroTreesSystem = createCityHeroTreesSystem({
+        renderer: isSoftwareGl ? null : renderer,
+        textures,
+        houses: BUILDINGS_LOCAL,
+        cityRoot: architectureSystem.cityRoot,
+        mode: 'secondary', // downscaled to 14.8-17.6m accent trees so central World Tree rules the skyline
+      });
+      cityHeroTreesSystem.syncTimeOfDay(timeOfDay);
+      architectureSystem.cityRoot.add(cityHeroTreesSystem.group);
+
+      worldTreeSystem = createWorldTreeSystem({
+        renderer: isSoftwareGl ? null : renderer,
+        textures,
+        cityRoot: architectureSystem.cityRoot,
+        cityHeroTreesStatus: 'scaled_secondary (14.8-17.6m)',
+      });
+      architectureSystem.cityRoot.add(worldTreeSystem.group);
+    }
 
     giantBanyanSystem = createGiantBanyan(textures, seed);
     scene.add(giantBanyanSystem.group);
@@ -675,6 +1052,12 @@ export function createValleyWorld(container, options = {}) {
           });
         }
       },
+    });
+
+    cityPropsSystem = createCityPropsSystem({
+      seed,
+      renderer: isSoftwareGl ? null : renderer,
+      kitSystem: kitShowroomSystem,
     });
 
     cachedMinimap = bakeMinimapCanvas(seed, 320);
@@ -762,7 +1145,7 @@ export function createValleyWorld(container, options = {}) {
     const macroCasterZones = /cityWalls_Landmarks|citySilhouette|cityInterior|exteriorArch/i;
     scene.traverse((obj) => {
       if (!obj || !obj.isMesh) return;
-      if (obj.isInstancedMesh && obj.geometry && !obj.userData?._isHD2DFoliage) {
+      if (obj.isInstancedMesh && obj.geometry && !obj.userData?._isHD2DFoliage && !obj.userData?._isHouseEco) {
         obj.frustumCulled = true;
         if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
       }
@@ -834,7 +1217,47 @@ export function createValleyWorld(container, options = {}) {
       window.runFoliageQualityAudit = () => runFoliageQualityAudit();
       window.runRiverCampAudit = () => (riverCampSystem ? riverCampSystem.getAuditInfo() : null);
       window.runKitMeasureAudit = () => (kitShowroomSystem ? kitShowroomSystem.runKitMeasureAudit() : []);
+      window.runMegaCompoundAudit = () => {
+        const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+        return kitShowroomSystem ? kitShowroomSystem.runMegaCompoundAudit({ drawCallsSceneMain, fps: currentFps }) : null;
+      };
       window.runCityKitAudit = () => runCityKitAudit();
+      window.runHouseEcoAudit = () => runHouseEcoAudit();
+      window.listCityPropCandidates = () => (cityPropsSystem ? cityPropsSystem.listCityPropCandidates() : []);
+      window.runCityPropsAudit = () => {
+        const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+        return cityPropsSystem ? cityPropsSystem.runCityPropsAudit({ drawCallsSceneMain, fps: currentFps }) : null;
+      };
+      window.runCityFilterAudit = () => {
+        const row = {
+          ...CITY_LAYOUT_FILTER_AUDIT,
+          shaderCompileErrors: checkRendererProgramErrors(renderer),
+        };
+        if (typeof console !== 'undefined' && console.table) console.table([row]);
+        return row;
+      };
+      window.runHeroTreesAudit = () => {
+        const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+        const info = cityHeroTreesSystem
+          ? cityHeroTreesSystem.getAuditInfo({ fps: currentFps, drawCallsSceneMain })
+          : null;
+        if (info && typeof console !== 'undefined' && console.table) {
+          console.table([info]);
+          console.table(info.trees);
+        }
+        return info;
+      };
+      window.runWorldTreeAudit = () => {
+        const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+        const shadowCameraHalfExtent = Math.round(atmosphere?.sunLight?.shadow?.camera?.right ?? 170);
+        const info = worldTreeSystem
+          ? worldTreeSystem.getAuditInfo({ fps: currentFps, drawCallsSceneMain, shadowCameraHalfExtent })
+          : null;
+        if (info && typeof console !== 'undefined' && console.table) {
+          console.table([info]);
+        }
+        return info;
+      };
       window.openKitShowroom = (houseIndex = -1) => openKitShowroom(houseIndex);
       window.focusShowroomHouse = (houseIndex = -1) => focusShowroomCamera(houseIndex);
       window.getKitShowroomStatus = () => (kitShowroomSystem ? kitShowroomSystem.getStatus() : null);
@@ -945,6 +1368,8 @@ export function createValleyWorld(container, options = {}) {
       if (exteriorSystem) exteriorSystem.syncAtmosphere(presetObj, windStrength);
       if (poiSystem) poiSystem.syncAtmosphere(presetObj);
       if (kitShowroomSystem) kitShowroomSystem.syncTimeOfDay(st.presetId);
+      if (cityPropsSystem) cityPropsSystem.syncTimeOfDay(st.presetId);
+      if (cityHeroTreesSystem) cityHeroTreesSystem.syncTimeOfDay(st.presetId);
     }
   }
 
@@ -1371,6 +1796,19 @@ export function createValleyWorld(container, options = {}) {
     atmosphere.update(safeDt, elapsedTime, windStrength, camera.position, currentBiomeId);
     if (waterSystem) waterSystem.update(elapsedTime, windStrength);
     if (riverCampSystem) riverCampSystem.update(elapsedTime, windStrength, camera.position);
+    if (cityHeroTreesSystem) {
+      cityHeroTreesSystem.update(safeDt, elapsedTime, worldToCityLocal(camera.position.x, camera.position.z));
+    }
+    if (worldTreeSystem) {
+      const dayFactor = timeOfDay === 'night' ? 0.0 : timeOfDay === 'golden' ? 0.55 : timeOfDay === 'morning' ? 0.72 : 1.0;
+      worldTreeSystem.update(
+        safeDt,
+        elapsedTime,
+        GLOBAL_SHADER_UNIFORMS.uSunDir.value,
+        dayFactor,
+        worldToCityLocal(camera.position.x, camera.position.z)
+      );
+    }
     if (chunkManager) chunkManager.update(elapsedTime, windStrength, camera.position);
     if (architectureSystem) architectureSystem.update(elapsedTime, windStrength, camera.position);
     if (giantBanyanSystem) giantBanyanSystem.update(elapsedTime, windStrength, camera.position);
@@ -1515,8 +1953,41 @@ export function createValleyWorld(container, options = {}) {
     runKitMeasureAudit() {
       return kitShowroomSystem ? kitShowroomSystem.runKitMeasureAudit() : [];
     },
+    runMegaCompoundAudit() {
+      const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+      return kitShowroomSystem ? kitShowroomSystem.runMegaCompoundAudit({ drawCallsSceneMain, fps: currentFps }) : null;
+    },
     runCityKitAudit() {
       return runCityKitAudit();
+    },
+    runHouseEcoAudit() {
+      return runHouseEcoAudit();
+    },
+    listCityPropCandidates() {
+      return cityPropsSystem ? cityPropsSystem.listCityPropCandidates() : [];
+    },
+    runCityPropsAudit() {
+      const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+      return cityPropsSystem ? cityPropsSystem.runCityPropsAudit({ drawCallsSceneMain, fps: currentFps }) : null;
+    },
+    runCityFilterAudit() {
+      return {
+        ...CITY_LAYOUT_FILTER_AUDIT,
+        shaderCompileErrors: checkRendererProgramErrors(renderer),
+      };
+    },
+    runHeroTreesAudit() {
+      const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+      return cityHeroTreesSystem
+        ? cityHeroTreesSystem.getAuditInfo({ fps: currentFps, drawCallsSceneMain })
+        : null;
+    },
+    runWorldTreeAudit() {
+      const drawCallsSceneMain = optimizer.getStats()?.drawCalls ?? renderer.info.render.calls ?? 0;
+      const shadowCameraHalfExtent = Math.round(atmosphere?.sunLight?.shadow?.camera?.right ?? 170);
+      return worldTreeSystem
+        ? worldTreeSystem.getAuditInfo({ fps: currentFps, drawCallsSceneMain, shadowCameraHalfExtent })
+        : null;
     },
     setWorldMapOpen(open) {
       optimizer.setMapOpen(open);

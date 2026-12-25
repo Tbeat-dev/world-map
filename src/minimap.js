@@ -206,9 +206,13 @@ function drawCityMasterplan(ctx, size) {
     ctx.beginPath();
     ctx.arc(fx, fy, Math.max(2.0, m2px(FOUNTAIN_LOCAL.r)), 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#4adbd2';
+    ctx.fillStyle = '#5c9e3c';
     ctx.beginPath();
-    ctx.arc(fx, fy, Math.max(1.2, m2px(FOUNTAIN_LOCAL.r * 0.42)), 0, Math.PI * 2);
+    ctx.arc(fx, fy, Math.max(1.8, m2px(FOUNTAIN_LOCAL.r * 0.56)), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#8ec94d';
+    ctx.beginPath();
+    ctx.arc(fx, fy, Math.max(1.0, m2px(FOUNTAIN_LOCAL.r * 0.28)), 0, Math.PI * 2);
     ctx.fill();
   }
 

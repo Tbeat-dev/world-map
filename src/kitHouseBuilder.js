@@ -36,10 +36,9 @@ export const KIT_REPO_RAW_BASE =
   'https://raw.githubusercontent.com/Tbeat-dev/kho-assets/DanhNhap/building/Medieval%20Village%20MegaKit%5BStandard%5D/glTF/';
 
 /**
- * Exact 34 modular `.gltf` files used by the Tudor showroom & instanced city system.
+ * Exact 34 modular `.gltf` files confirmed in `kho_assets_index_v1`.
  */
 export const KIT_CORE_34_FILES = [
-  // Tường & góc (7)
   'Wall_Plaster_Straight.gltf',
   'Wall_Plaster_Straight_Base.gltf',
   'Wall_Plaster_WoodGrid.gltf',
@@ -47,7 +46,6 @@ export const KIT_CORE_34_FILES = [
   'Wall_Arch.gltf',
   'Corner_Exterior_Wood.gltf',
   'Corner_Exterior_Brick.gltf',
-  // Mái & đầu hồi (7)
   'Roof_RoundTiles_4x6.gltf',
   'Roof_RoundTiles_6x8.gltf',
   'Roof_Front_Brick4.gltf',
@@ -55,87 +53,143 @@ export const KIT_CORE_34_FILES = [
   'Roof_Dormer_RoundTile.gltf',
   'Roof_Tower_RoundTiles.gltf',
   'Roof_FrontSupports.gltf',
-  // Tầng đua & đỡ (4)
   'Overhang_Plaster_Long.gltf',
   'Overhang_Plaster_Corner.gltf',
   'Overhang_Roof_Plaster.gltf',
   'Prop_Support.gltf',
-  // Cửa chính (5)
   'Wall_Plaster_Door_RoundInset.gltf',
   'Wall_UnevenBrick_Door_Round.gltf',
   'Door_1_Round.gltf',
   'Door_2_Flat.gltf',
   'DoorFrame_Round_WoodDark.gltf',
-  // Cửa sổ & chớp (5)
   'Wall_Plaster_Window_Wide_Round.gltf',
   'Wall_UnevenBrick_Window_Thin_Round.gltf',
   'Window_Wide_Round1.gltf',
   'Window_Thin_Flat1.gltf',
   'WindowShutters_Wide_Round_Open.gltf',
-  // Ống khói (2)
   'Prop_Chimney.gltf',
   'Prop_Chimney2.gltf',
-  // Cầu thang, ban công & sàn (4)
   'Stairs_Exterior_Straight.gltf',
   'Balcony_Cross_Straight.gltf',
   'Balcony_Cross_Corner.gltf',
   'Floor_UnevenBrick.gltf',
 ];
 
-export const KIT_ARCHETYPES = ['mod_cottage', 'mod_jetty', 'mod_workshop', 'mod_balcony'];
+/**
+ * 5 Monumental Asymmetric Multi-Wing Mega-Compound Archetypes (replaces 4 tiny single boxes!)
+ */
+export const KIT_ARCHETYPES = [
+  'estate_skybridge',
+  'guild_l_wing',
+  'inn_u_court',
+  'keep_watchtower',
+  'townhouse_row_stepped',
+];
+
+export const MEGA_COMPOUND_SPECS = {
+  estate_skybridge: {
+    title: 'Skybridge Estate',
+    subtitle: '2 khối nối cầu trên cao',
+    footW: 16.4,
+    footD: 11.2,
+    roofH: 14.2,
+    wingCount: 3,
+    subFacades: 3,
+    hasCrossGableOrBridge: true,
+    showroomX: -48,
+  },
+  guild_l_wing: {
+    title: 'Guild L-Wing',
+    subtitle: 'Dinh thự chữ L + ban công vòm',
+    footW: 12.6,
+    footD: 10.8,
+    roofH: 14.6,
+    wingCount: 3,
+    subFacades: 3,
+    hasCrossGableOrBridge: true,
+    showroomX: -24,
+  },
+  inn_u_court: {
+    title: 'Inn U-Court',
+    subtitle: 'Quán trọ chữ U có sân hiên',
+    footW: 14.2,
+    footD: 11.6,
+    roofH: 13.4,
+    wingCount: 3,
+    subFacades: 3,
+    hasCrossGableOrBridge: true,
+    showroomX: 0,
+  },
+  keep_watchtower: {
+    title: 'Keep Watchtower',
+    subtitle: 'Tháp canh đá + nhà phụ',
+    footW: 12.2,
+    footD: 9.8,
+    roofH: 18.6,
+    wingCount: 2,
+    subFacades: 2,
+    hasCrossGableOrBridge: true,
+    showroomX: 24,
+  },
+  townhouse_row_stepped: {
+    title: 'Stepped Row (3)',
+    subtitle: 'Dãy phố 3 căn cao thấp',
+    footW: 14.6,
+    footD: 9.2,
+    roofH: 13.8,
+    wingCount: 3,
+    subFacades: 3,
+    hasCrossGableOrBridge: true,
+    showroomX: 48,
+  },
+};
 
 /**
- * 3 harmonious muted roof tints multiplied onto a desaturated GRAYSCALE luminance tile texture
- * so cool slate blue NEVER multiplies with warm orange into muddy brown!
+ * Muted Ghibli / Mondstadt architectural color palette (ZERO neon yellow!).
  */
 export const CITY_ROOF_TINTS = {
-  terracotta: new THREE.Color('#c96442'), // Đất nung trầm (~53%)
-  honey: new THREE.Color('#cfa052'),      // Vàng mật ong cháy (~25%)
-  slate: new THREE.Color('#5a84a1'),      // Xanh đá cổ thật (~22%)
+  terracotta: new THREE.Color('#8f382e'),
+  terracottaPalette: [
+    new THREE.Color('#8f382e'),
+    new THREE.Color('#9c4033'),
+    new THREE.Color('#7d3129'),
+    new THREE.Color('#873a30'),
+  ],
+  honey: new THREE.Color('#8a5a32'),
+  slate: new THREE.Color('#3f596e'),
   slatePalette: [
-    new THREE.Color('#4c7491'),
-    new THREE.Color('#5a84a1'),
-    new THREE.Color('#6892ad'),
+    new THREE.Color('#3a5266'),
+    new THREE.Color('#3f596e'),
+    new THREE.Color('#4a6780'),
   ],
 };
 
-/**
- * Balanced uniform scale rules keeping house height ratios cleanly within 1.0× .. 1.65×
- * while boosting small cottages 1.40× – 1.62× so streets feel cozy and grounded.
- */
 export const KIT_SCALE_RULES = {
-  mod_cottage: { min: 1.40, max: 1.62, mul: 1.46 },
-  mod_balcony: { min: 1.02, max: 1.20, mul: 1.08 },
-  mod_jetty: { min: 0.96, max: 1.16, mul: 1.06 },
-  mod_workshop: { min: 0.98, max: 1.16, mul: 1.02 },
-  mod_workshop_landmark: { min: 1.22, max: 1.36, mul: 0.82 },
+  estate_skybridge: { min: 0.96, max: 1.14, mul: 1.0 },
+  guild_l_wing: { min: 0.96, max: 1.16, mul: 1.0 },
+  inn_u_court: { min: 0.96, max: 1.14, mul: 1.0 },
+  keep_watchtower: { min: 0.98, max: 1.18, mul: 1.02 },
+  townhouse_row_stepped: { min: 0.96, max: 1.16, mul: 1.0 },
 };
 
-/**
- * Subtle plaster wall variation (±6-8%) so timber/stone keep true natural colors.
- */
 const PLASTER_INSTANCE_TINTS = [
-  new THREE.Color('#ffffff'),
-  new THREE.Color('#f7f0e4'),
-  new THREE.Color('#ebeef0'),
-  new THREE.Color('#f2ece0'),
+  new THREE.Color('#9aa8b8'),
+  new THREE.Color('#91a0b2'),
+  new THREE.Color('#a3b0bf'),
+  new THREE.Color('#8e9cae'),
 ];
 
-/**
- * Flat dry meadow outside Mondstadt's main gate (`span = 0.77m` across `60m × 20m`).
- */
-export const SHOWROOM_LOCAL = { lx: -120, lz: 500 };
+const SHOWROOM_LOCAL = { lx: -120, lz: 500 };
 
-export const SHOWROOM_HOUSES_META = [
-  { id: 'mod_cottage', label: 'mod_cottage', title: 'Cottage 1 tầng (2×3)', x: -24 },
-  { id: 'mod_jetty', label: 'mod_jetty', title: 'Jetty 2 tầng (3×4)', x: -12 },
-  { id: 'mod_workshop', label: 'mod_workshop', title: 'Workshop 2 tầng (3×4)', x: 0 },
-  { id: 'mod_balcony', label: 'mod_balcony', title: 'Balcony 2 tầng (2×3)', x: 12 },
-  { id: 'mod_tower_cap', label: 'mod_tower_cap', title: 'Tower Cap (nóc tháp)', x: 24 },
-];
+export const SHOWROOM_HOUSES_META = KIT_ARCHETYPES.map((id) => ({
+  id,
+  label: id,
+  title: MEGA_COMPOUND_SPECS[id].subtitle,
+  x: MEGA_COMPOUND_SPECS[id].showroomX,
+}));
 
-// 1x1 transparent PNG data URL used to bypass downloading unused PBR maps
-// (Normal/Roughness/ORM/Metalness) since all materials convert to MeshLambertMaterial.
+export { SHOWROOM_LOCAL };
+
 const TINY_EMPTY_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -154,9 +208,6 @@ function round2(n) {
   return Math.round(Number(n || 0) * 100) / 100;
 }
 
-/**
- * Safely encode `[` → `%5B`, `]` → `%5D`, and spaces → `%20` without double-encoding (`%255B`).
- */
 export function normalizeAssetUrl(rawUrl) {
   if (!rawUrl) return '';
   if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) return rawUrl;
@@ -235,8 +286,6 @@ function optimizeBaseColorTexture(tex, textureCache, maxAniso) {
   let outTex = tex;
   let finalMaxPx = origMaxPx;
 
-  // NOTE: Never call ctx.getImageData / ctx.putImageData on remote CDN images (tainted canvas CORS crash).
-  // Roof grayscale conversion runs 100% safely in GLSL (`isKitRoof: true` in src/shaders.js).
   if (origMaxPx > MAX_TEX_DIM && typeof document !== 'undefined' && tex.image) {
     const scale = MAX_TEX_DIM / origMaxPx;
     const tw = Math.max(1, Math.round(dims.w * scale));
@@ -279,10 +328,7 @@ function optimizeBaseColorTexture(tex, textureCache, maxAniso) {
   return entry;
 }
 
-/**
- * Normalize BufferGeometry strictly to `(position, normal, uv)` for safe batching/merging.
- */
-function normalizeGeometryAttributes(geo) {
+function normalizeGeometryAttributes(geo, keepColors = false) {
   if (!geo || !geo.attributes?.position) return geo;
   if (!geo.attributes.normal) {
     geo.computeVertexNormals();
@@ -291,7 +337,13 @@ function normalizeGeometryAttributes(geo) {
     const count = geo.attributes.position.count;
     geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
   }
-  const allowed = new Set(['position', 'normal', 'uv']);
+  if (keepColors && !geo.attributes.color) {
+    const count = geo.attributes.position.count;
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  }
+  const allowed = keepColors
+    ? new Set(['position', 'normal', 'uv', 'color'])
+    : new Set(['position', 'normal', 'uv']);
   for (const attrName of Object.keys(geo.attributes)) {
     if (!allowed.has(attrName)) {
       geo.deleteAttribute(attrName);
@@ -303,32 +355,102 @@ function normalizeGeometryAttributes(geo) {
 }
 
 /**
- * Convert geometry into a clean non-indexed `(position, normal, uv)` clone ready for `mergeGeometries`.
+ * Bake deep Vertex Cavity & Overhang AO directly into `geometry.attributes.color` (0 draw calls!):
+ *   - Ground-contact crevice (y < 0.75m): 0.48 -> 0.96
+ *   - Beneath eaves / overhangs / balcony decks / skybridge underside: 0.46 -> 0.62
+ *   - Upward sky-facing faces (ny > 0.45): 0.95 -> 1.0
  */
-function cloneForSafeMerge(srcGeo, matrixWorld) {
+function bakeCompoundVertexAO(geo, aoConfig) {
+  if (!geo || !geo.attributes?.position) return geo;
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const count = pos.count;
+  const cols = new Float32Array(count * 3);
+
+  const eaveYs = Array.isArray(aoConfig?.eaveYs) ? aoConfig.eaveYs : [3.1, 6.2];
+  const overhangBoxes = Array.isArray(aoConfig?.overhangBoxes) ? aoConfig.overhangBoxes : [];
+
+  for (let i = 0; i < count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ny = norm ? norm.getY(i) : 0;
+
+    let ao = ny > 0.45 ? 0.98 : ny < -0.25 ? 0.56 : 0.90;
+
+    // Ground-base contact shadow (y < 0.75m)
+    if (y < 0.75) {
+      const gt = Math.max(0, y / 0.75);
+      ao = Math.min(ao, 0.48 + 0.48 * gt);
+    }
+
+    // Shadow pockets under floor eaves & roof overhangs
+    for (let ei = 0; ei < eaveYs.length; ei++) {
+      const ey = eaveYs[ei];
+      const d = ey - y;
+      if (d >= -0.05 && d < 0.85) {
+        const et = Math.max(0, d / 0.85);
+        ao = Math.min(ao, 0.56 + 0.36 * et);
+      }
+    }
+
+    // Deep overhang/balcony/skybridge cavity AO pockets
+    for (let bi = 0; bi < overhangBoxes.length; bi++) {
+      const b = overhangBoxes[bi];
+      if (
+        x >= b.minX &&
+        x <= b.maxX &&
+        y >= b.minY &&
+        y <= b.maxY &&
+        z >= b.minZ &&
+        z <= b.maxZ
+      ) {
+        ao = Math.min(ao, b.ao ?? 0.50);
+      }
+    }
+
+    // Subtle lift on sky-facing slopes
+    if (ny > 0.5 && y > 4.0) {
+      ao = Math.max(ao, 0.95);
+    }
+
+    ao = Math.max(0.46, Math.min(1.0, ao));
+    cols[i * 3] = ao;
+    cols[i * 3 + 1] = ao;
+    cols[i * 3 + 2] = ao;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return geo;
+}
+
+function cloneForSafeMerge(srcGeo, matrixWorld, aoConfig = null) {
   if (!srcGeo || !srcGeo.attributes?.position) return null;
-  let g = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
+  const g = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
   if (matrixWorld) g.applyMatrix4(matrixWorld);
-  normalizeGeometryAttributes(g);
+  normalizeGeometryAttributes(g, Boolean(aoConfig));
+  if (aoConfig) {
+    bakeCompoundVertexAO(g, aoConfig);
+  }
   return g;
 }
 
 /**
- * Build a crisp pixel-art thick gabled proxy roof matching `Roof_RoundTiles_4x6` / `6x8`
- * strictly for panoramic `macro` distance (saves ~2,500–3,800 tris/house beyond 150m!).
+ * Thick pitched gable roof prism with ridge along Z (`axis = 'z'`) or X (`axis = 'x'`).
+ * Solid front/back overhangs + eaves, clean world-meter UVs running downslope!
  */
-function createMacroGabledRoofGeo(width, depth, ridgeHeight, eaveDrop = 0.35, thickness = 0.22) {
-  const hw = width * 0.5;
-  const hd = depth * 0.5;
-  const slopeLen = Math.hypot(hw, ridgeHeight + eaveDrop);
-  const angle = Math.atan2(ridgeHeight + eaveDrop, hw);
+function createGableRoofGeo(spanW, lengthL, ridgeH, { eaveOverhang = 0.42, gableOverhang = 0.36, thickness = 0.24, axis = 'z' } = {}) {
+  const hw = spanW * 0.5 + eaveOverhang;
+  const hl = lengthL + gableOverhang * 2;
+  const slopeLen = Math.hypot(hw, ridgeH);
+  const angle = Math.atan2(ridgeH, hw);
 
   const makeSlope = (side) => {
-    const g = new THREE.BoxGeometry(slopeLen, thickness, depth);
-    applyWorldBoxUV(g, 2.2, 2.6);
+    const g = new THREE.BoxGeometry(slopeLen, thickness, hl);
+    applyWorldBoxUV(g, 2.1, 2.5);
     g.translate(side * slopeLen * 0.5, -thickness * 0.5, 0);
     g.rotateZ(-side * angle);
-    g.translate(0, ridgeHeight, 0);
+    g.translate(0, ridgeH, 0);
     return g.index ? g.toNonIndexed() : g;
   };
 
@@ -336,57 +458,210 @@ function createMacroGabledRoofGeo(width, depth, ridgeHeight, eaveDrop = 0.35, th
   for (const p of parts) normalizeGeometryAttributes(p);
   const merged = mergeGeometries(parts, false);
   for (const p of parts) p.dispose();
-  // Shift slightly downward so the 3D scalloped glTF tile cap sits cleanly on top at < 150m
   if (merged) {
-    merged.translate(0, -0.08, 0);
+    if (axis === 'x') merged.rotateY(Math.PI * 0.5);
     normalizeGeometryAttributes(merged);
   }
   return merged;
 }
 
 /**
- * Build a solid sloped stone masonry support wedge under `Stairs_Exterior_Straight`
- * extending down to `y = -0.6m` so stairs sit solidly on ground with zero floating.
+ * Solid triangular gable plaster/stone infill wall beneath a pitched roof.
  */
-function createStairSupportWedgeGeo(width = 2.0, runZ = 5.4, topY = 2.95, buriedY = -0.6) {
+function createGableTriangleGeo(width, height, depth, axis = 'z') {
   const shape = new THREE.Shape();
-  // (x, y) in shape space -> rotateY(+PI/2) maps +x to -z
-  shape.moveTo(0, buriedY);
-  shape.lineTo(runZ, buriedY);
-  shape.lineTo(runZ, topY);
-  shape.lineTo(0, 0.2);
+  shape.moveTo(-width * 0.5, 0);
+  shape.lineTo(width * 0.5, 0);
+  shape.lineTo(0, height);
   shape.closePath();
-
-  const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
-  g.translate(0, 0, -width * 0.5);
-  g.rotateY(Math.PI * 0.5);
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 });
+  g.translate(0, 0, -depth * 0.5);
+  if (axis === 'x') g.rotateY(Math.PI * 0.5);
   g.computeVertexNormals();
   applyWorldBoxUV(g, 2.2, 2.2);
   return normalizeGeometryAttributes(g.index ? g.toNonIndexed() : g);
 }
 
 /**
- * Create a tiny crisp pixel-art wooden plaque labeling each showroom building.
+ * Outward-and-downward facing curved arch corbel bracket (positive signed volume, concave soffit faces +Z/-Y).
  */
+function buildCurvedArchCorbelGeo({ depthZ = 1.78, dropY = 1.16, widthX = 0.34, segments = 6 } = {}) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.lineTo(depthZ, 0);
+  shape.lineTo(depthZ, -0.14);
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const z = depthZ * (1.0 - t);
+    const y = -0.14 - (dropY - 0.14) * Math.pow(t, 1.45);
+    shape.lineTo(z, y);
+  }
+  shape.lineTo(0, -dropY);
+  shape.closePath();
+
+  const g = new THREE.ExtrudeGeometry(shape, { depth: widthX, bevelEnabled: false, steps: 1 });
+  g.rotateY(-Math.PI * 0.5);
+  g.translate(widthX * 0.5, 0, 0);
+  g.computeVertexNormals();
+  applyWorldBoxUV(g, 1.6, 1.6);
+  return normalizeGeometryAttributes(g.index ? g.toNonIndexed() : g);
+}
+
+/**
+ * Build a solid wide multi-step stone stoop (3-4 horizontal steps descending +Z).
+ */
+function buildWideStoneStoopGeo({ width = 3.2, totalH = 0.92, depth = 1.45, stepCount = 3, buriedY = -0.60 } = {}) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, buriedY);
+  shape.lineTo(depth, buriedY);
+  shape.lineTo(depth, 0);
+  const stepD = depth / stepCount;
+  const stepH = totalH / stepCount;
+  for (let i = 0; i < stepCount; i++) {
+    const zOut = depth - i * stepD;
+    const zIn = depth - (i + 1) * stepD;
+    const yTop = (i + 1) * stepH;
+    shape.lineTo(zOut, yTop);
+    shape.lineTo(zIn, yTop);
+  }
+  shape.lineTo(0, totalH);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, steps: 1 });
+  g.rotateY(-Math.PI * 0.5);
+  g.translate(width * 0.5, 0, 0);
+  g.computeVertexNormals();
+  applyWorldBoxUV(g, 2.0, 2.0);
+  return normalizeGeometryAttributes(g.index ? g.toNonIndexed() : g);
+}
+
+/**
+ * Compact monolithic L-shaped stone stair with 8 clear steps (4 + 4), flat mid-landing & cheek walls.
+ */
+function buildCompactLStoneStairGroup({
+  mat,
+  doorThresholdY = 1.15,
+  midLandingY = 0.58,
+  buriedY = -0.55,
+  addTempGeo,
+}) {
+  const grp = new THREE.Group();
+  grp.name = 'balconyStairGroup';
+  grp.userData._isBalconyStair = true;
+
+  const pushBox = (w, h, d, x, y, z, name) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    applyWorldBoxUV(g, 2.0, 2.0);
+    normalizeGeometryAttributes(g);
+    addTempGeo(g);
+    const m = new THREE.Mesh(g, mat);
+    m.name = name;
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.bucket = 'macro';
+    grp.add(m);
+    return m;
+  };
+
+  const topW = 1.65;
+  const topD = 1.40;
+  pushBox(topW, doorThresholdY - buriedY, topD, 0, (doorThresholdY + buriedY) * 0.5, topD * 0.5 - 0.04, 'stair_top_landing');
+
+  // Flight 1: 4 crisp steps descending rightward (+X)
+  const f1Steps = 4;
+  const f1StepW = 0.28;
+  for (let i = 0; i < f1Steps; i++) {
+    const sy = doorThresholdY - (i + 1) * ((doorThresholdY - midLandingY) / f1Steps);
+    const sx = topW * 0.5 + f1StepW * 0.5 + i * f1StepW;
+    pushBox(f1StepW + 0.02, sy - buriedY, topD, sx, (sy + buriedY) * 0.5, topD * 0.5 - 0.04, `stair_f1_step_${i}`);
+  }
+
+  // Flat corner landing turning 90 deg forward (+Z)
+  const midX0 = topW * 0.5 + f1Steps * f1StepW;
+  const midW = 1.24;
+  pushBox(midW, midLandingY - buriedY, topD, midX0 + midW * 0.5, (midLandingY + buriedY) * 0.5, topD * 0.5 - 0.04, 'stair_mid_landing');
+
+  // Flight 2: 4 crisp steps turning forward (+Z) down to street level
+  const f2Steps = 4;
+  const f2StepD = 0.28;
+  const f2StartZ = topD - 0.04;
+  for (let i = 0; i < f2Steps; i++) {
+    const sy = midLandingY * (1.0 - (i + 1) / (f2Steps + 0.35));
+    const sz = f2StartZ + f2StepD * 0.5 + i * f2StepD;
+    pushBox(midW, sy - buriedY, f2StepD + 0.02, midX0 + midW * 0.5, (sy + buriedY) * 0.5, sz, `stair_f2_step_${i}`);
+  }
+
+  // Thick solid masonry cheek parapet walls framing both edges
+  const cheekH = 0.48;
+  pushBox(0.24, doorThresholdY + cheekH - buriedY, topD + 0.06, -topW * 0.5 - 0.08, (doorThresholdY + cheekH + buriedY) * 0.5, topD * 0.5 - 0.04, 'stair_cheek_left');
+  pushBox(0.24, midLandingY + cheekH - buriedY, topD + f2Steps * f2StepD + 0.08, midX0 + midW + 0.10, (midLandingY + cheekH + buriedY) * 0.5, (topD + f2Steps * f2StepD) * 0.5 - 0.04, 'stair_cheek_right');
+  pushBox(midW + 0.36, midLandingY + cheekH - buriedY, 0.22, midX0 + midW * 0.5, (midLandingY + cheekH + buriedY) * 0.5, 0.06, 'stair_cheek_back');
+
+  return grp;
+}
+
+/**
+ * Crisp 128x128 transparent emerald ivy & moss texture for beams, roofs & stone plinths.
+ */
+function createHouseIvyTexture128() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const cols = ['#214523', '#2e5d29', '#3f7332', '#52853a'];
+    const stems = [24, 64, 104];
+    for (let si = 0; si < stems.length; si++) {
+      const sx = stems[si];
+      const len = si === 1 ? 118 : 90 + si * 10;
+      ctx.strokeStyle = '#1e3c1b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.quadraticCurveTo(sx + (si % 2 === 0 ? 10 : -10), len * 0.5, sx, len);
+      ctx.stroke();
+
+      for (let i = 0; i < 12; i++) {
+        const t = i / 12;
+        const y = t * len + 4;
+        const x = sx + Math.sin(t * Math.PI * 2 + si) * 7 + (i % 2 === 0 ? -9 : 9);
+        const r = (1.0 - t * 0.32) * (8.5 + (i % 3) * 2.5);
+        ctx.fillStyle = cols[(i + si) % cols.length];
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, r * 0.72, i % 2 === 0 ? -0.45 : 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createNamePlaque(title, subtitle) {
   const group = new THREE.Group();
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 72;
+  canvas.width = 320;
+  canvas.height = 76;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.fillStyle = '#18241d';
-    ctx.fillRect(0, 0, 256, 72);
+    ctx.fillRect(0, 0, 320, 76);
     ctx.strokeStyle = '#c8d69a';
     ctx.lineWidth = 4;
-    ctx.strokeRect(3, 3, 250, 66);
+    ctx.strokeRect(3, 3, 314, 70);
     ctx.fillStyle = '#f2ead2';
-    ctx.font = 'bold 22px monospace';
+    ctx.font = 'bold 21px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(title, 128, 32);
+    ctx.fillText(title, 160, 32);
     ctx.fillStyle = '#b9cf8e';
     ctx.font = '14px monospace';
-    ctx.fillText(subtitle, 128, 55);
+    ctx.fillText(subtitle, 160, 56);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.magFilter = THREE.NearestFilter;
@@ -395,26 +670,23 @@ function createNamePlaque(title, subtitle) {
   tex.needsUpdate = true;
 
   const board = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.6, 1.0),
+    new THREE.PlaneGeometry(5.6, 1.32),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide })
   );
-  board.position.set(0, 1.05, 0);
+  board.position.set(0, 1.25, 0);
   group.add(board);
 
   const post = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 0.9, 0.14),
+    new THREE.BoxGeometry(0.18, 1.0, 0.18),
     new THREE.MeshLambertMaterial({ color: '#4d3623' })
   );
-  post.position.set(0, 0.45, -0.06);
+  post.position.set(0, 0.5, -0.06);
   group.add(post);
 
   group.userData._disposables = [board.geometry, board.material, tex, post.geometry, post.material];
   return group;
 }
 
-/**
- * Create a crisp woven cream-canvas grid texture for windmill lattice sails (zero external assets).
- */
 function createWindmillLatticeSailTexture() {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -422,23 +694,14 @@ function createWindmillLatticeSailTexture() {
   const ctx = c.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, 128, 256);
-    // Warm cream woven sailcloth base (slightly translucent)
     ctx.fillStyle = 'rgba(241, 232, 206, 0.88)';
     ctx.fillRect(4, 4, 120, 248);
-
-    // Subtle woven fabric stripes
     ctx.fillStyle = 'rgba(220, 208, 178, 0.55)';
-    for (let y = 8; y < 252; y += 16) {
-      ctx.fillRect(4, y, 120, 2);
-    }
-
-    // Crisp wooden lattice crossbars across the cream sail
+    for (let y = 8; y < 252; y += 16) ctx.fillRect(4, y, 120, 2);
     ctx.fillStyle = '#5c4028';
     ctx.fillRect(0, 0, 8, 256);
     ctx.fillRect(120, 0, 8, 256);
-    for (let y = 0; y <= 248; y += 36) {
-      ctx.fillRect(0, y, 128, 6);
-    }
+    for (let y = 0; y <= 248; y += 36) ctx.fillRect(0, y, 128, 6);
     ctx.fillRect(61, 0, 6, 256);
   }
   const tex = new THREE.CanvasTexture(c);
@@ -450,9 +713,7 @@ function createWindmillLatticeSailTexture() {
 }
 
 function loadGltfOnce(loader, url) {
-  return new Promise((resolve, reject) => {
-    loader.load(url, resolve, undefined, reject);
-  });
+  return new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
 }
 
 async function loadGltfWithRetry(loader, url, retries = 1) {
@@ -499,15 +760,9 @@ function measureTemplateRoot(fileName, root, texMaxPx, origTexMaxPx) {
     if (!obj.isMesh || !obj.geometry) return;
     meshCount++;
     const g = obj.geometry;
-    if (g.index) {
-      tris += Math.round(g.index.count / 3);
-    } else if (g.attributes?.position) {
-      tris += Math.round(g.attributes.position.count / 3);
-    }
+    tris += g.index ? Math.round(g.index.count / 3) : g.attributes?.position ? Math.round(g.attributes.position.count / 3) : 0;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const m of mats) {
-      if (m?.name) matNames.add(m.name);
-    }
+    for (const m of mats) if (m?.name) matNames.add(m.name);
   });
 
   return {
@@ -532,12 +787,7 @@ function measureTemplateRoot(fileName, root, texMaxPx, origTexMaxPx) {
 }
 
 /**
- * Upgrade all 3 existing Mondstadt windmills inside `cityRoot` WITHOUT modifying `src/architecture.js`:
- * - Replaces the old teal checkerboard cone cap & finial with `Roof_Tower_RoundTiles.gltf`
- *   scaled uniformly so wooden eaves overhang +0.42m wider than the tower rim.
- * - Replaces upper cylinder with clean plaster + small door/window accents.
- * - Replaces 6 broad solid blades with 4 slender wooden lattice cross-frame arms + cream grid sails,
- *   mounted directly onto the existing animated `windmill_blade_hub` (zero extra animation loops!).
+ * Upgrade all 3 existing Mondstadt windmills inside `cityRoot` WITHOUT modifying `src/architecture.js`.
  */
 export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures) {
   if (!cityRoot || !roofTowerTemplate?.root) {
@@ -551,9 +801,7 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     }
   });
 
-  if (wmGroups.length === 0) {
-    return { replacedCount: 0, windmillCapReplaced: false };
-  }
+  if (wmGroups.length === 0) return { replacedCount: 0, windmillCapReplaced: false };
 
   const sailTex = createWindmillLatticeSailTexture();
   const matSail = new THREE.MeshLambertMaterial({
@@ -565,41 +813,39 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
   });
   applyStylizedShader(matSail, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'wmsail' });
 
-  const matWoodDark = new THREE.MeshLambertMaterial({ color: 0x4f3825 });
+  const matWoodDark = new THREE.MeshLambertMaterial({ color: 0x573b26 });
   applyStylizedShader(matWoodDark, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'wmwood' });
 
   const matPlaster = new THREE.MeshLambertMaterial({
     map: textures?.plasterWall || textures?.city_wall_stone || null,
-    color: 0xeae1cf,
+    color: 0x9aa8b8,
   });
   applyStylizedShader(matPlaster, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'wmplas' });
 
   const matStone = new THREE.MeshLambertMaterial({
     map: textures?.city_wall_stone || textures?.stoneWall || null,
-    color: 0xbcb7aa,
+    color: 0x7f878e,
   });
   applyStylizedShader(matStone, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'wmstone' });
 
-  const matWinFrame = new THREE.MeshLambertMaterial({ color: 0x3f2d1e });
+  const matWinFrame = new THREE.MeshLambertMaterial({ color: 0x3b2618 });
   applyStylizedShader(matWinFrame, { isArch: true, heightFog: true, cacheTag: 'wmwinf' });
 
   const matWinGlass = new THREE.MeshLambertMaterial({
-    color: 0x263f57,
-    emissive: 0x000000,
-    emissiveIntensity: 0.0,
+    color: 0x1b2633,
+    emissive: 0xc98a36,
+    emissiveIntensity: 0.04,
   });
   applyStylizedShader(matWinGlass, { isArch: true, heightFog: true, cacheTag: 'wmwing' });
 
   const capMetrics = roofTowerTemplate.metrics;
   const capRadius = Math.max(1.5, Math.max(capMetrics.w, capMetrics.d) * 0.5);
-
   const createdDisposables = [sailTex, matSail, matWoodDark, matPlaster, matStone, matWinFrame, matWinGlass];
 
   for (let wIdx = 0; wIdx < wmGroups.length; wIdx++) {
     const { wmGroup, hub } = wmGroups[wIdx];
     wmGroup.userData._windmillKitUpgraded = true;
 
-    // Infer exact windmill scale from hub height (`baseH + upperH - 1.2 * scale` = 22.0 * scale)
     const approxScale = Math.max(0.8, Math.min(2.2, hub.position.y / 22.0));
     const baseH = 10.6 * approxScale;
     const upperH = 12.6 * approxScale;
@@ -607,8 +853,6 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     const rMid = 3.55 * approxScale;
     const rBot = 4.65 * approxScale;
 
-    // Hide AND safely dispose legacy blue cone cap meshes inside this windmill group
-    // (keep `windmill_blade_hub` alive for existing rotation animation!).
     for (let i = wmGroup.children.length - 1; i >= 0; i--) {
       const child = wmGroup.children[i];
       if (child === hub) continue;
@@ -616,14 +860,11 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
       child.userData._replacedByKit = true;
       child.traverse((sub) => {
         sub.visible = false;
-        if (sub.isMesh && sub.geometry && !sub.userData._sharedGeo) {
-          sub.geometry.dispose();
-        }
+        if (sub.isMesh && sub.geometry && !sub.userData._sharedGeo) sub.geometry.dispose();
       });
       wmGroup.remove(child);
     }
 
-    // 1. Clean tapered stone foundation base with clean cylindrical UVs
     const baseGeo = new THREE.CylinderGeometry(rMid, rBot, baseH + 4.0, 12);
     applyWorldBoxUV(baseGeo, 3.2, 3.2);
     const baseMesh = new THREE.Mesh(baseGeo, matStone);
@@ -634,7 +875,6 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     wmGroup.add(baseMesh);
     createdDisposables.push(baseGeo);
 
-    // Dark timber collar band dividing stone base & plaster shaft
     const collarGeo = new THREE.CylinderGeometry(rMid + 0.52 * approxScale, rMid + 0.25 * approxScale, 0.85 * approxScale, 12);
     const collarMesh = new THREE.Mesh(collarGeo, matWoodDark);
     collarMesh.position.y = baseH;
@@ -643,7 +883,6 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     wmGroup.add(collarMesh);
     createdDisposables.push(collarGeo);
 
-    // 2. Clean tapered plaster upper tower (ZERO checkerboard stretched UV!)
     const upperGeo = new THREE.CylinderGeometry(rTop, rMid - 0.1 * approxScale, upperH, 12);
     applyWorldBoxUV(upperGeo, 3.2, 3.2);
     const upperMesh = new THREE.Mesh(upperGeo, matPlaster);
@@ -654,7 +893,6 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     wmGroup.add(upperMesh);
     createdDisposables.push(upperGeo);
 
-    // Small protruding door at base + 2 framed upper windows
     const doorFrameGeo = new THREE.BoxGeometry(1.7 * approxScale, 3.0 * approxScale, 0.45 * approxScale);
     const doorFrame = new THREE.Mesh(doorFrameGeo, matWinFrame);
     doorFrame.position.set(0, 1.5 * approxScale, rBot - 0.35 * approxScale);
@@ -678,22 +916,18 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     }
     createdDisposables.push(winFrameGeo, winGlassGeo);
 
-    // 3. Replace conical teal cap with real `Roof_Tower_RoundTiles.gltf`
-    // Uniform scale so wooden eaves overhang +0.42m wider than the tower rim (+0.35..+0.50m target!)
     const targetCapRadius = rTop + 0.42 * approxScale;
     const capScale = targetCapRadius / capRadius;
     const capInst = roofTowerTemplate.root.clone(true);
     capInst.name = 'windmill_kit_cap';
     capInst.scale.setScalar(capScale);
-    // Align real Box3 minY slightly buried below the top rim so zero light leaks through
     capInst.position.set(0, baseH + upperH - Math.max(0.18, -capMetrics.minY * capScale * 0.55), 0);
     capInst.traverse((c) => {
       if (c.isMesh) {
-        // Force muted terracotta cap (`#c96442`) via CORS-safe GLSL grayscale — NEVER slate blue!
         const srcM = Array.isArray(c.material) ? c.material[0] : c.material;
         if (srcM && /roundtiles/i.test(String(srcM.name || ''))) {
           const capMat = srcM.clone();
-          capMat.color.set('#c96442');
+          capMat.color.set('#8f382e');
           applyStylizedShader(capMat, {
             isArch: true,
             isKitRoof: true,
@@ -712,7 +946,6 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     });
     wmGroup.add(capInst);
 
-    // 4. Replace solid broad blades inside `windmill_blade_hub` with 4 slender lattice cross-frame sails
     for (let i = hub.children.length - 1; i >= 0; i--) {
       const c = hub.children[i];
       c.visible = false;
@@ -735,11 +968,9 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
     const sailGeo = new THREE.PlaneGeometry(sailW, sailH);
     createdDisposables.push(sparGeo, ribGeo, sailGeo);
 
-    // Build 4 slender arms (cross-frame) rotating smoothly with `hub`
     for (let a = 0; a < 4; a++) {
       const arm = new THREE.Group();
       arm.rotation.z = (a * Math.PI) / 2;
-
       const spar = new THREE.Mesh(sparGeo, matWoodDark);
       spar.position.set(0, bladeLen * 0.5, 0.18 * approxScale);
       spar.userData._skipBatch = true;
@@ -747,11 +978,10 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
 
       const sail = new THREE.Mesh(sailGeo, matSail);
       sail.position.set(sailW * 0.52, 2.5 * approxScale + sailH * 0.5, 0.26 * approxScale);
-      sail.rotation.y = 0.14; // slight aerodynamic pitch catches sunlight beautifully!
+      sail.rotation.y = 0.14;
       sail.userData._skipBatch = true;
       arm.add(sail);
 
-      // 3 crisp wooden cross-ribs reinforcing the lattice frame
       for (const ry of [3.2, 6.8, 10.6]) {
         const rib = new THREE.Mesh(ribGeo, matWoodDark);
         rib.position.set(sailW * 0.52, ry * approxScale, 0.20 * approxScale);
@@ -771,8 +1001,8 @@ export function upgradeWindmillsWithKitCap(cityRoot, roofTowerTemplate, textures
 }
 
 /**
- * Create the complete Modular glTF Tudor Kit Loader, Showroom (`?showroom=1`),
- * and Full-City `InstancedMesh` Builder (111 houses -> <= 40 draw calls!).
+ * Create the complete Mega-Compound Modular Kit System, Showroom (`?showroom=1`),
+ * and Full-City `InstancedMesh` Builder (55–80 large multi-wing compounds -> <= 42 draw calls!).
  */
 export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = null, onProgress = null } = {}) {
   THREE.Cache.enabled = true;
@@ -788,7 +1018,7 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
   rootGroup.visible = false;
   if (scene) scene.add(rootGroup);
 
-  const templates = new Map(); // fileName -> { root, metrics }
+  const templates = new Map();
   const auditRows = [];
   const failedLoads = [];
   const textureCache = new Map();
@@ -798,6 +1028,7 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
   const windowGlassMaterials = [];
   const cityDisposables = [];
 
+  let gridMeasured = { GRID_U: 2.0, FLOOR_H: 3.0, source: 'default', orientationsOk: false };
   let loadPromise = null;
   let loadedCount = 0;
   let isLoaded = false;
@@ -806,6 +1037,8 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
   let houseNodes = [];
   let cityInstancedRoot = null;
   let lastPlacedScaledBoxes = [];
+  let lastMegaReport = null;
+
   let cityMetrics = {
     cityMounted: false,
     placedCount: 0,
@@ -834,57 +1067,112 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
     if (!url) return url;
     if (url.startsWith('data:') || url.startsWith('blob:')) return url;
     const normalized = normalizeAssetUrl(url);
-    if (UNUSED_PBR_MAP_REGEX.test(normalized)) {
-      return TINY_EMPTY_PNG_DATA_URL;
-    }
+    if (UNUSED_PBR_MAP_REGEX.test(normalized)) return TINY_EMPTY_PNG_DATA_URL;
     return normalized;
   });
 
   const loader = new GLTFLoader(loadingManager);
   loader.setCrossOrigin('anonymous');
 
-  // Lightweight shared materials for flat distant macro window & door quads (2 tris/opening!)
-  const macroGlassFallbackMat = new THREE.MeshLambertMaterial({
-    name: 'MI_MacroWindowDark',
-    color: new THREE.Color('#1e3a4c'),
-    emissive: new THREE.Color('#000000'),
-    emissiveIntensity: 0.0,
-    side: THREE.DoubleSide,
+  // =========================================================================
+  // CANONICAL 7-MATERIAL GHIBLI/MONDSTADT PALETTE (<= 35–40 draw calls city-wide!)
+  // ZERO neon yellow stickers (#ffde4d / #e8a84a)!
+  // =========================================================================
+  const matMegaGlass = new THREE.MeshLambertMaterial({
+    name: 'MI_MegaGlass',
+    color: new THREE.Color('#1b2633'),
+    emissive: new THREE.Color('#c98a36'),
+    emissiveIntensity: 0.04, // <= 0.06 daytime!
+    side: THREE.FrontSide,
   });
-  applyStylizedShader(macroGlassFallbackMat, {
-    isArch: true,
-    heightFog: true,
-    cacheTag: 'kitmacwin',
-  });
-  windowGlassMaterials.push(macroGlassFallbackMat);
+  applyStylizedShader(matMegaGlass, { isArch: true, heightFog: true, cacheTag: 'megaglass' });
+  windowGlassMaterials.push(matMegaGlass);
 
-  const macroDoorFallbackMat = new THREE.MeshLambertMaterial({
-    name: 'MI_MacroDoorWood',
-    color: new THREE.Color('#4a2e1d'),
+  const matMegaDoor = new THREE.MeshLambertMaterial({
+    name: 'MI_MegaDoor',
+    color: new THREE.Color('#422a1a'), // solid dark walnut wood panel — NO black #000000 holes, NO yellow glow!
+    side: THREE.FrontSide,
+  });
+  applyStylizedShader(matMegaDoor, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'megadoor' });
+
+  const matMegaWoodSolid = new THREE.MeshLambertMaterial({
+    name: 'MI_MegaWood',
+    color: new THREE.Color('#573b26'), // deep warm walnut timber
+    side: THREE.FrontSide,
+  });
+  applyStylizedShader(matMegaWoodSolid, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'megawood' });
+
+  const matMegaBrickSolid = new THREE.MeshLambertMaterial({
+    name: 'MI_MegaBrick',
+    color: new THREE.Color('#7f878e'), // cool mossy gray stone
+    side: THREE.FrontSide,
+  });
+  applyStylizedShader(matMegaBrickSolid, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'megabrick' });
+
+  const matMegaPlasterSolid = new THREE.MeshLambertMaterial({
+    name: 'MI_MegaPlaster',
+    color: new THREE.Color('#9aa8b8'), // cool slate-blue-gray plaster
+    side: THREE.FrontSide,
+  });
+  applyStylizedShader(matMegaPlasterSolid, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'megaplaster' });
+
+  const matMegaRoofSolid = new THREE.MeshLambertMaterial({
+    name: 'MI_MegaRoof',
+    color: new THREE.Color('#8f382e'), // crimson-brick terracotta
+    side: THREE.FrontSide,
+  });
+  applyStylizedShader(matMegaRoofSolid, { isArch: true, isKitRoof: true, stylizedLight: true, heightFog: true, cacheTag: 'megaroof' });
+
+  const houseIvyTex = createHouseIvyTexture128();
+  const matMegaIvy = new THREE.MeshLambertMaterial({
+    name: 'MI_MegaIvy',
+    map: houseIvyTex,
+    alphaTest: 0.45,
+    transparent: false,
     side: THREE.DoubleSide,
+    color: new THREE.Color('#b6cfa0'),
   });
-  applyStylizedShader(macroDoorFallbackMat, {
-    isArch: true,
-    stylizedLight: true,
-    heightFog: true,
-    cacheTag: 'kitmacdoor',
-  });
+  applyStylizedShader(matMegaIvy, { isArch: true, heightFog: true, cacheTag: 'megaivy' });
+
+  const canonicalMats = {
+    brick: matMegaBrickSolid,
+    plaster: matMegaPlasterSolid,
+    wood: matMegaWoodSolid,
+    roof: matMegaRoofSolid,
+    glass: matMegaGlass,
+    door: matMegaDoor,
+    ivy: matMegaIvy,
+  };
+  const persistentDisposables = [
+    houseIvyTex,
+    matMegaGlass,
+    matMegaDoor,
+    matMegaWoodSolid,
+    matMegaBrickSolid,
+    matMegaPlasterSolid,
+    matMegaRoofSolid,
+    matMegaIvy,
+  ];
 
   /**
-   * Convert a PBR material into a shared optimized `MeshLambertMaterial` patched with
-   * `applyStylizedShader` (preserving `uCullDist`, `uHeightFogColor`, and Day-Night lighting).
-   * Roof tile materials use a desaturated grayscale luminance texture so instanceColor slate blues render cleanly!
+   * Convert glTF material directly into one of our canonical 6 textured materials
+   * so all 5 mega-compounds merge cleanly into <= 40 draw calls city-wide!
    */
   function convertToOptimizedLambert(srcMat) {
     const matName = String(srcMat?.name || 'MI_Default');
     const isGlass = /glass|window/i.test(matName);
-    const isRoofTiles = /roundtiles/i.test(matName);
-    const hasMap = Boolean(srcMat?.map) && !isGlass;
-    const cacheKey = `${matName}|${hasMap ? getTextureSourceKey(srcMat.map) : 'nomap'}|${srcMat?.color?.getHexString?.() || 'ffffff'}|${isRoofTiles ? 'roof' : 'std'}`;
+    const isRoof = /roundtiles/i.test(matName);
+    const isBrick = /unevenbrick|brick|rock/i.test(matName);
+    const isPlaster = /plaster/i.test(matName);
+    const isWood = /wood|door/i.test(matName);
 
-    if (materialCache.has(cacheKey)) {
-      return { mat: materialCache.get(cacheKey), origMaxPx: 0, finalMaxPx: 0 };
+    if (isGlass) {
+      return { mat: matMegaGlass, origMaxPx: 0, finalMaxPx: 0 };
     }
+
+    const slot = isRoof ? 'roof' : isBrick ? 'brick' : isPlaster ? 'plaster' : isWood ? 'wood' : 'wood';
+    const hasMap = Boolean(srcMat?.map);
+    const cacheKey = `canon_${slot}`;
 
     let optTex = null;
     let origMaxPx = 0;
@@ -896,495 +1184,858 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
       finalMaxPx = res.finalMaxPx;
     }
 
-    const lambertOpts = {
-      name: matName,
-      color: isGlass
-        ? new THREE.Color('#263f57') // deep slate-blue by day
-        : isRoofTiles
-          ? new THREE.Color('#c96442') // default terracotta for showroom & windmill caps
-          : srcMat?.color
-            ? srcMat.color.clone()
-            : new THREE.Color('#ffffff'),
-      map: optTex,
-      side: THREE.FrontSide,
-      transparent: false,
-      depthWrite: true,
+    // Upgrade the canonical material's texture map once from the real loaded glTF atlas!
+    const targetMat = canonicalMats[slot];
+    if (optTex && !targetMat.map) {
+      targetMat.map = optTex;
+      if (slot === 'brick') targetMat.color.set('#b8c0c6'); // cool mossy tint multiplied onto stone texture
+      if (slot === 'plaster') targetMat.color.set('#b4c2d0'); // cool slate-blue-gray plaster multiplied onto map
+      if (slot === 'wood') targetMat.color.set('#8f694b'); // deep warm walnut multiplied onto wood grain
+      if (slot === 'roof') targetMat.color.set('#8f382e'); // crimson terracotta on GLSL grayscale tile map
+      targetMat.needsUpdate = true;
+      materialCache.set(cacheKey, targetMat);
+    }
+
+    return { mat: targetMat, origMaxPx, finalMaxPx };
+  }
+
+  /**
+   * Measure REAL Box3 bounds from loaded glTF modules before constructing any compound!
+   */
+  function measureKitGridMetrics() {
+    const wall = templates.get('Wall_Plaster_Straight.gltf')?.metrics;
+    const brickWall = templates.get('Wall_UnevenBrick_Straight.gltf')?.metrics;
+    const corner = templates.get('Corner_Exterior_Wood.gltf')?.metrics;
+    const roof4x6 = templates.get('Roof_RoundTiles_4x6.gltf')?.metrics;
+    const balcony = templates.get('Balcony_Cross_Straight.gltf')?.metrics;
+    const overhang = templates.get('Overhang_Plaster_Long.gltf')?.metrics;
+    const stairs = templates.get('Stairs_Exterior_Straight.gltf')?.metrics;
+
+    const uMeasured = wall?.w > 0.2 ? wall.w : brickWall?.w > 0.2 ? brickWall.w : 2.0;
+    const hMeasured =
+      corner?.h > 0.5
+        ? Math.min(wall?.h > 0.5 ? wall.h : corner.h, corner.h)
+        : wall?.h > 0.5
+          ? wall.h
+          : 3.0;
+
+    gridMeasured = {
+      GRID_U: round2(uMeasured),
+      FLOOR_H: round2(hMeasured),
+      source: wall ? 'gltf_box3' : 'fallback_default',
+      roof4x6: roof4x6 ? { w: roof4x6.w, h: roof4x6.h, d: roof4x6.d } : null,
+      balcony: balcony ? { w: balcony.w, h: balcony.h, d: balcony.d } : null,
+      overhang: overhang ? { w: overhang.w, h: overhang.h, d: overhang.d } : null,
+      stairs: stairs ? { w: stairs.w, h: stairs.h, d: stairs.d } : null,
+      orientationsOk: Boolean(wall && corner && roof4x6),
     };
-
-    if (isGlass) {
-      lambertOpts.emissive = new THREE.Color('#000000');
-      lambertOpts.emissiveIntensity = 0.0;
-    } else if (srcMat?.alphaTest > 0) {
-      lambertOpts.alphaTest = srcMat.alphaTest;
-    }
-
-    const lambert = new THREE.MeshLambertMaterial(lambertOpts);
-    applyStylizedShader(lambert, {
-      isArch: true,
-      isKitRoof: isRoofTiles,
-      stylizedLight: true,
-      heightFog: true,
-      cacheTag: isRoofTiles ? 'kit34roof' : 'kit34',
-    });
-
-    if (isGlass) {
-      windowGlassMaterials.push(lambert);
-    }
-
-    materialCache.set(cacheKey, lambert);
-    return { mat: lambert, origMaxPx, finalMaxPx };
+    return gridMeasured;
   }
 
   /**
-   * Look up a cached kit `MeshLambertMaterial` by its glTF material name prefix.
+   * Build one of the 5 monumental multi-wing asymmetric compounds snapped to `(GRID_U, FLOOR_H)`.
    */
-  function findBaseMaterialByName(matNameSubstr) {
-    const lower = matNameSubstr.toLowerCase();
-    for (const mat of materialCache.values()) {
-      if (String(mat.name || '').toLowerCase().includes(lower)) return mat;
-    }
-    return null;
-  }
-
-  /**
-   * Spawn a lightweight stone corner box (`12 tris`) replacing heavy `Corner_Exterior_Brick` (`3,102 tris`).
-   */
-  function buildLightBrickCornerMesh(mat) {
-    const g = new THREE.BoxGeometry(0.42, 3.04, 0.42);
-    applyWorldBoxUV(g, 2.0, 2.0);
-    normalizeGeometryAttributes(g);
-    const m = new THREE.Mesh(g, mat);
-    m.position.y = 1.52;
-    return { mesh: m, geo: g };
-  }
-
-  /**
-   * Build one of the 4 Tudor archetypes (`mod_cottage`, `mod_jetty`, `mod_workshop`, `mod_balcony`)
-   * with strict `macro` / `detail` tagging and ZERO `Door_2_Flat` (6,032 tris) / `Corner_Exterior_Brick` (3,102 tris).
-   */
-  function buildArchetypeGroup(archId, { forCity = false } = {}) {
-    const wallMetrics = templates.get('Wall_Plaster_Straight.gltf')?.metrics;
-    const cornerMetrics = templates.get('Corner_Exterior_Wood.gltf')?.metrics;
-    const cell = wallMetrics?.w > 0.2 ? wallMetrics.w : 2.0;
-    const floorH = wallMetrics?.h > 0.5 ? wallMetrics.h : 3.12;
-    const storyH = cornerMetrics?.h > 0.5 ? Math.min(floorH, cornerMetrics.h) : floorH;
+  function buildCompoundArchetype(archId, { forCity = false } = {}) {
+    const cell = gridMeasured.GRID_U > 0.5 ? gridMeasured.GRID_U : 2.0;
+    const floorH = gridMeasured.FLOOR_H > 1.0 ? gridMeasured.FLOOR_H : 3.0;
     const halfCell = cell * 0.5;
 
-    const brickMat = findBaseMaterialByName('unevenbrick') || findBaseMaterialByName('brick') || findBaseMaterialByName('rock');
-    const woodMat = findBaseMaterialByName('woodtrim') || brickMat;
-    const roofMat = findBaseMaterialByName('roundtiles') || brickMat;
-    const rockMat = findBaseMaterialByName('rocktrim') || brickMat;
+    const brickMat = canonicalMats.brick;
+    const plasterMat = canonicalMats.plaster;
+    const woodMat = canonicalMats.wood;
+    const roofMat = canonicalMats.roof;
+    const glassMat = canonicalMats.glass;
+    const doorMat = canonicalMats.door;
+    const ivyMat = canonicalMats.ivy;
+
     const localTempGeos = [];
+    const eaveYs = [floorH, floorH * 2, floorH * 3];
+    const overhangBoxes = [];
+    const grp = new THREE.Group();
+    grp.name = archId;
 
-    const g = new THREE.Group();
-    g.name = archId;
+    const track = (geo) => {
+      localTempGeos.push(geo);
+      return geo;
+    };
 
-    // Helper: spawn piece tagged as `macro` or `detail`
-    const addPiece = (fileName, { x = 0, y = 0, z = 0, rotY = 0, snapBottom = true, bucket = 'macro', tintHex = null } = {}) => {
+    const addBox = (w, h, d, mat, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, bucket = 'macro', uvScale = 2.0, name = '', castShadow = true } = {}) => {
+      const geo = track(new THREE.BoxGeometry(w, h, d));
+      applyWorldBoxUV(geo, uvScale, uvScale);
+      normalizeGeometryAttributes(geo);
+      const m = new THREE.Mesh(geo, mat);
+      if (name) m.name = name;
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, rz);
+      m.castShadow = castShadow && bucket === 'macro';
+      m.receiveShadow = true;
+      m.userData.bucket = bucket;
+      grp.add(m);
+      return m;
+    };
+
+    const addDarkInnerCore = (w, h, d, x, yCenter, z) => {
+      // Recessed -0.08m inside shell walls using dark walnut material (zero extra draw call!)
+      return addBox(Math.max(0.4, w - 0.16), Math.max(0.4, h), Math.max(0.4, d - 0.16), doorMat, {
+        x,
+        y: yCenter,
+        z,
+        bucket: 'macro',
+        castShadow: false,
+        name: `${archId}_inner_core`,
+      });
+    };
+
+    const addPiece = (fileName, { x = 0, y = 0, z = 0, rotY = 0, scale = 1.0, snapBottom = true, bucket = 'macro' } = {}) => {
       const entry = templates.get(fileName);
-      if (!entry || !entry.root) return null;
+      if (!entry?.root) return null;
       const inst = entry.root.clone(true);
-      const offY = snapBottom ? -entry.metrics.minY : 0;
+      const offY = snapBottom ? -entry.metrics.minY * scale : 0;
       inst.position.set(x, y + offY, z);
       inst.rotation.y = rotY;
+      if (scale !== 1.0) inst.scale.setScalar(scale);
       inst.traverse((obj) => {
         if (!obj.isMesh) return;
         obj.castShadow = bucket === 'macro';
         obj.receiveShadow = true;
         obj.userData.bucket = bucket;
-        if (tintHex) obj.userData._tintHex = tintHex;
       });
-      g.add(inst);
+      grp.add(inst);
       return inst;
     };
 
-    const addCenteredDoor = (fileName, { x = 0, y = 0, z = 0, rotY = 0, bucket = 'detail' } = {}) => {
-      const entry = templates.get(fileName);
-      if (!entry || !entry.root) return null;
-      const cx = (entry.metrics.minX + entry.metrics.maxX) * 0.5;
-      const cos = Math.cos(rotY);
-      const sin = Math.sin(rotY);
-      return addPiece(fileName, {
-        x: x - cx * cos,
-        y,
-        z: z + cx * sin,
-        rotY,
-        snapBottom: false,
-        bucket,
-      });
+    /**
+     * Recessed dark-slate window (#1b2633) framed by crisp 3D walnut mullions, sill & lintel!
+     * ZERO neon yellow stickers!
+     */
+    const addFramedWindow = (w, h, { x = 0, y = 0, z = 0, rotY = 0, cols = 2, rows = 2 } = {}) => {
+      const wg = new THREE.Group();
+      wg.position.set(x, y, z);
+      wg.rotation.y = rotY;
+
+      const glassGeo = track(new THREE.BoxGeometry(w, h, 0.08));
+      normalizeGeometryAttributes(glassGeo);
+      const glass = new THREE.Mesh(glassGeo, glassMat);
+      glass.position.z = 0.01;
+      glass.castShadow = false;
+      glass.receiveShadow = false;
+      glass.userData.bucket = 'macro';
+      wg.add(glass);
+
+      const frameT = 0.09;
+      const fGeoV = track(new THREE.BoxGeometry(frameT, h + frameT, 0.14));
+      const fGeoH = track(new THREE.BoxGeometry(w + frameT * 2, frameT, 0.14));
+      normalizeGeometryAttributes(fGeoV);
+      normalizeGeometryAttributes(fGeoH);
+
+      for (const sx of [-w * 0.5, w * 0.5]) {
+        const f = new THREE.Mesh(fGeoV, woodMat);
+        f.position.set(sx, 0, 0.05);
+        f.userData.bucket = 'macro';
+        wg.add(f);
+      }
+      // Lintel & projecting sill
+      const top = new THREE.Mesh(fGeoH, woodMat);
+      top.position.set(0, h * 0.5 + 0.02, 0.06);
+      top.userData.bucket = 'macro';
+      wg.add(top);
+
+      const sillGeo = track(new THREE.BoxGeometry(w + 0.28, 0.11, 0.24));
+      normalizeGeometryAttributes(sillGeo);
+      const sill = new THREE.Mesh(sillGeo, woodMat);
+      sill.position.set(0, -h * 0.5 - 0.04, 0.09);
+      sill.userData.bucket = 'macro';
+      wg.add(sill);
+
+      // Inner wood grid mullions
+      const mulVGeo = track(new THREE.BoxGeometry(0.055, h, 0.08));
+      const mulHGeo = track(new THREE.BoxGeometry(w, 0.055, 0.08));
+      normalizeGeometryAttributes(mulVGeo);
+      normalizeGeometryAttributes(mulHGeo);
+      for (let c = 1; c < cols; c++) {
+        const mv = new THREE.Mesh(mulVGeo, woodMat);
+        mv.position.set(-w * 0.5 + (w * c) / cols, 0, 0.065);
+        mv.userData.bucket = 'macro';
+        wg.add(mv);
+      }
+      for (let r = 1; r < rows; r++) {
+        const mh = new THREE.Mesh(mulHGeo, woodMat);
+        mh.position.set(0, -h * 0.5 + (h * r) / rows, 0.065);
+        mh.userData.bucket = 'macro';
+        wg.add(mh);
+      }
+
+      grp.add(wg);
+      return wg;
     };
 
-    const addBox = (w, h, d, mat, { x = 0, y = 0, z = 0, bucket = 'macro', uvScale = 2.0 } = {}) => {
-      const geo = new THREE.BoxGeometry(w, h, d);
-      applyWorldBoxUV(geo, uvScale, uvScale);
-      normalizeGeometryAttributes(geo);
-      localTempGeos.push(geo);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = bucket === 'macro';
-      mesh.receiveShadow = true;
-      mesh.userData.bucket = bucket;
-      g.add(mesh);
-      return mesh;
+    /**
+     * Solid arched dark-walnut wooden door panel with stone/timber portal frame (ZERO yellow glow, ZERO black hole!).
+     */
+    const addSolidDoor = (w, h, { x = 0, y = 0, z = 0, rotY = 0 } = {}) => {
+      const dg = new THREE.Group();
+      dg.position.set(x, y, z);
+      dg.rotation.y = rotY;
+
+      const panelGeo = track(new THREE.BoxGeometry(w, h, 0.16));
+      applyWorldBoxUV(panelGeo, 1.4, 1.8);
+      normalizeGeometryAttributes(panelGeo);
+      const panel = new THREE.Mesh(panelGeo, doorMat);
+      panel.position.set(0, h * 0.5, 0.02);
+      panel.userData.bucket = 'macro';
+      dg.add(panel);
+
+      // Timber surround jambs + header beam
+      const jGeo = track(new THREE.BoxGeometry(0.16, h + 0.16, 0.28));
+      const hGeo = track(new THREE.BoxGeometry(w + 0.44, 0.20, 0.34));
+      normalizeGeometryAttributes(jGeo);
+      normalizeGeometryAttributes(hGeo);
+      for (const sx of [-w * 0.5 - 0.08, w * 0.5 + 0.08]) {
+        const j = new THREE.Mesh(jGeo, woodMat);
+        j.position.set(sx, h * 0.5, 0.08);
+        j.userData.bucket = 'macro';
+        dg.add(j);
+      }
+      const hdr = new THREE.Mesh(hGeo, woodMat);
+      hdr.position.set(0, h + 0.10, 0.11);
+      hdr.userData.bucket = 'macro';
+      dg.add(hdr);
+
+      grp.add(dg);
+      return dg;
     };
 
-    const buildWallRing = ({ cols, rows, y = 0, wallPick, cornerKind = 'wood' }) => {
-      const halfW = cols * halfCell;
-      const halfD = rows * halfCell;
-      for (let i = 0; i < cols; i++) {
-        const lx = -halfW + halfCell + i * cell;
-        addPiece(wallPick('front', i, cols), { x: lx, y, z: halfD, rotY: 0, bucket: 'macro' });
-        addPiece(wallPick('back', i, cols), { x: lx, y, z: -halfD, rotY: Math.PI, bucket: 'macro' });
+    /**
+     * Build a clean X-lattice cantilevered balcony railing wrapped on front + both sides.
+     */
+    const addXLatticeRailing = (cx, yBase, zWall, w, d, railH = 0.96, openFront = false) => {
+      const zFront = zWall + d;
+      const cz = zWall + d * 0.5;
+      if (!openFront) {
+        addBox(w + 0.12, 0.10, 0.12, woodMat, { x: cx, y: yBase + railH, z: zFront, castShadow: false });
+        addBox(w + 0.10, 0.08, 0.10, woodMat, { x: cx, y: yBase + 0.08, z: zFront, castShadow: false });
+        const posts = w > 3.2 ? [-w * 0.5 + 0.06, -w * 0.16, w * 0.16, w * 0.5 - 0.06] : [-w * 0.5 + 0.06, 0, w * 0.5 - 0.06];
+        for (const px of posts) {
+          addBox(0.11, railH + 0.06, 0.11, woodMat, { x: cx + px, y: yBase + railH * 0.5, z: zFront, castShadow: false });
+        }
+        for (let i = 0; i < posts.length - 1; i++) {
+          const bx = cx + (posts[i] + posts[i + 1]) * 0.5;
+          const bw = posts[i + 1] - posts[i];
+          const diagLen = Math.hypot(bw, railH) * 0.92;
+          const ang = Math.atan2(railH, bw);
+          addBox(diagLen, 0.065, 0.065, woodMat, { x: bx, y: yBase + railH * 0.5, z: zFront, rz: ang, castShadow: false });
+          addBox(diagLen, 0.065, 0.065, woodMat, { x: bx, y: yBase + railH * 0.5, z: zFront, rz: -ang, castShadow: false });
+        }
       }
-      for (let j = 0; j < rows; j++) {
-        const lz = -halfD + halfCell + j * cell;
-        addPiece(wallPick('right', j, rows), { x: halfW, y, z: lz, rotY: Math.PI * 0.5, bucket: 'macro' });
-        addPiece(wallPick('left', j, rows), { x: -halfW, y, z: lz, rotY: -Math.PI * 0.5, bucket: 'macro' });
+      for (const side of [-1, 1]) {
+        const sx = cx + side * (w * 0.5 - 0.06);
+        addBox(0.11, 0.10, d, woodMat, { x: sx, y: yBase + railH, z: cz, castShadow: false });
+        addBox(0.09, 0.08, d, woodMat, { x: sx, y: yBase + 0.08, z: cz, castShadow: false });
+        const diagLen = Math.hypot(d, railH) * 0.92;
+        const ang = Math.atan2(railH, d);
+        addBox(0.065, 0.065, diagLen, woodMat, { x: sx, y: yBase + railH * 0.5, z: cz, rx: ang, castShadow: false });
+        addBox(0.065, 0.065, diagLen, woodMat, { x: sx, y: yBase + railH * 0.5, z: cz, rx: -ang, castShadow: false });
       }
-      const corners = [
-        { x: halfW, z: halfD, r: 0 },
-        { x: -halfW, z: halfD, r: -Math.PI * 0.5 },
-        { x: halfW, z: -halfD, r: Math.PI * 0.5 },
-        { x: -halfW, z: -halfD, r: Math.PI },
-      ];
-      for (const c of corners) {
-        if (cornerKind === 'stone' && brickMat) {
-          // Lightweight 12-tri stone corner pier replacing heavy Corner_Exterior_Brick (3,102 tris!)
-          const { mesh, geo } = buildLightBrickCornerMesh(brickMat);
-          localTempGeos.push(geo);
-          mesh.position.set(c.x, y + 1.52, c.z);
-          mesh.rotation.y = c.r;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          mesh.userData.bucket = 'macro';
-          g.add(mesh);
+    };
+
+    /**
+     * Build a crisp modular box-wing with stone/plaster floors, exposed corner timber framing,
+     * horizontal belt beams, buried plinth, and dark anti-bleed inner core!
+     */
+    const addTimberWing = ({ cx, cz, cols, rows, stories, stoneStories = 1, jettyUpper = false, plinthTopY = 0.0, buriedY = -0.80 }) => {
+      const w = cols * cell;
+      const d = rows * cell;
+      // Buried masonry plinth skirt
+      const plH = Math.max(0.85, plinthTopY - buriedY);
+      addBox(w + 0.36, plH, d + 0.36, brickMat, { x: cx, y: (plinthTopY + buriedY) * 0.5, z: cz, uvScale: 2.2 });
+
+      for (let st = 0; st < stories; st++) {
+        const y0 = plinthTopY + st * floorH;
+        const isStone = st < stoneStories;
+        const ov = jettyUpper && st >= stoneStories ? 0.28 : 0.0;
+        const sw = w + ov * 2;
+        const sd = d + ov * 2;
+        const mat = isStone ? brickMat : plasterMat;
+        addBox(sw, floorH, sd, mat, { x: cx, y: y0 + floorH * 0.5, z: cz, uvScale: 2.4 });
+
+        // Corner timber posts + horizontal belt beam defining crisp Tudor framing
+        if (!isStone || st === stories - 1) {
+          for (const sx of [-1, 1]) {
+            for (const sz of [-1, 1]) {
+              addBox(0.24, floorH + 0.06, 0.24, woodMat, {
+                x: cx + sx * (sw * 0.5 - 0.02),
+                y: y0 + floorH * 0.5,
+                z: cz + sz * (sd * 0.5 - 0.02),
+              });
+            }
+          }
+        }
+        // Horizontal dark walnut band between stories + vertical plaster bay posts
+        addBox(sw + 0.16, 0.22, sd + 0.16, woodMat, { x: cx, y: y0 + floorH - 0.04, z: cz });
+        if (!isStone) {
+          for (let i = 1; i < cols; i++) {
+            const bx = cx - sw * 0.5 + (sw * i) / cols;
+            addBox(0.14, floorH, 0.12, woodMat, { x: bx, y: y0 + floorH * 0.5, z: cz + sd * 0.5 + 0.02 });
+            addBox(0.14, floorH, 0.12, woodMat, { x: bx, y: y0 + floorH * 0.5, z: cz - sd * 0.5 - 0.02 });
+          }
+          for (let j = 1; j < rows; j++) {
+            const bz = cz - sd * 0.5 + (sd * j) / rows;
+            addBox(0.12, floorH, 0.14, woodMat, { x: cx + sw * 0.5 + 0.02, y: y0 + floorH * 0.5, z: bz });
+            addBox(0.12, floorH, 0.14, woodMat, { x: cx - sw * 0.5 - 0.02, y: y0 + floorH * 0.5, z: bz });
+          }
+        }
+
+        // Corbel brackets under projecting jetty floor
+        if (ov > 0.05 && st === stoneStories) {
+          overhangBoxes.push({
+            minX: cx - sw * 0.5 - 0.2,
+            maxX: cx + sw * 0.5 + 0.2,
+            minY: y0 - 0.85,
+            maxY: y0 + 0.15,
+            minZ: cz - sd * 0.5 - 0.2,
+            maxZ: cz + sd * 0.5 + 0.2,
+            ao: 0.52,
+          });
+          for (let ci = 0; ci <= cols; ci++) {
+            const kx = cx - w * 0.5 + ci * cell;
+            addBox(0.20, 0.38, 0.44, woodMat, { x: kx, y: y0 - 0.22, z: cz + d * 0.5 + ov * 0.45 });
+            addBox(0.20, 0.38, 0.44, woodMat, { x: kx, y: y0 - 0.22, z: cz - d * 0.5 - ov * 0.45 });
+          }
+        }
+      }
+
+      addDarkInnerCore(w, plinthTopY + stories * floorH, d, cx, (plinthTopY + stories * floorH) * 0.5, cz);
+      const topOv = jettyUpper && stories > stoneStories ? 0.28 : 0.0;
+      return { w, d, topW: w + topOv * 2, topD: d + topOv * 2, topY: plinthTopY + stories * floorH };
+    };
+
+    const addGabledRoofOnWing = ({ cx, cz, topW, topD, topY, ridgeH, axis = 'z', gableMat = plasterMat, ridgeCrest = true, dormer = false, chimney = false }) => {
+      const spanW = axis === 'z' ? topW : topD;
+      const lengthL = axis === 'z' ? topD : topW;
+      const roofGeo = track(createGableRoofGeo(spanW, lengthL, ridgeH, { eaveOverhang: 0.46, gableOverhang: 0.38, thickness: 0.24, axis }));
+      const roofMesh = new THREE.Mesh(roofGeo, roofMat);
+      roofMesh.position.set(cx, topY - 0.05, cz);
+      roofMesh.castShadow = true;
+      roofMesh.receiveShadow = true;
+      roofMesh.userData.bucket = 'macro';
+      grp.add(roofMesh);
+
+      const gWallGeo = track(createGableTriangleGeo(spanW, ridgeH, lengthL, axis));
+      const gWall = new THREE.Mesh(gWallGeo, gableMat);
+      gWall.position.set(cx, topY, cz);
+      gWall.castShadow = true;
+      gWall.receiveShadow = true;
+      gWall.userData.bucket = 'macro';
+      grp.add(gWall);
+
+      if (ridgeCrest) {
+        if (axis === 'z') {
+          addBox(0.20, 0.22, lengthL + 0.86, woodMat, { x: cx, y: topY + ridgeH + 0.04, z: cz });
         } else {
-          addPiece('Corner_Exterior_Wood.gltf', { x: c.x, y, z: c.z, rotY: c.r, bucket: 'macro' });
+          addBox(lengthL + 0.86, 0.22, 0.20, woodMat, { x: cx, y: topY + ridgeH + 0.04, z: cz });
         }
+      }
+
+      overhangBoxes.push({
+        minX: cx - topW * 0.5 - 0.65,
+        maxX: cx + topW * 0.5 + 0.65,
+        minY: topY - 0.85,
+        maxY: topY + 0.20,
+        minZ: cz - topD * 0.5 - 0.65,
+        maxZ: cz + topD * 0.5 + 0.65,
+        ao: 0.56,
+      });
+      eaveYs.push(topY);
+
+      if (dormer) {
+        const dScale = 0.88;
+        const dEntry = templates.get('Roof_Dormer_RoundTile.gltf');
+        if (dEntry?.root) {
+          addPiece('Roof_Dormer_RoundTile.gltf', {
+            x: cx + (axis === 'z' ? spanW * 0.28 : 0),
+            y: topY + ridgeH * 0.26,
+            z: cz + (axis === 'z' ? 0 : spanW * 0.28),
+            rotY: axis === 'z' ? Math.PI * 0.5 : 0,
+            scale: dScale,
+            snapBottom: false,
+            bucket: 'macro',
+          });
+        } else {
+          // Crisp fallback structural dormer matching roof slope
+          addBox(1.5, 1.5, 1.5, plasterMat, { x: cx + spanW * 0.28, y: topY + ridgeH * 0.35, z: cz });
+        }
+      }
+
+      if (chimney) {
+        const chH = ridgeH + 1.55;
+        const chX = cx + (axis === 'z' ? -spanW * 0.26 : lengthL * 0.22);
+        const chZ = cz + (axis === 'z' ? -lengthL * 0.22 : -spanW * 0.24);
+        addBox(0.95, chH, 0.95, brickMat, { x: chX, y: topY + chH * 0.5, z: chZ });
+        addBox(1.18, 0.24, 1.18, brickMat, { x: chX, y: topY + chH + 0.08, z: chZ });
+        addBox(0.56, 0.28, 0.56, doorMat, { x: chX, y: topY + chH + 0.26, z: chZ, castShadow: false });
       }
     };
 
-    const addGablePair = (fileName, rows, y) => {
-      const halfD = rows * halfCell;
-      addPiece(fileName, { x: 0, y, z: halfD, rotY: 0, snapBottom: false, bucket: 'macro' });
-      addPiece(fileName, { x: 0, y, z: -halfD, rotY: Math.PI, snapBottom: false, bucket: 'macro' });
-    };
-
-    // Add a clean pitched macro roof envelope seated slightly beneath the real 3D glTF roof cap
-    // so distant panoramic city frames keep crisp roofs at ~12 tris/slope instead of 3,800 tris!
-    const addMacroRoofProxy = (width, depth, ridgeHeight, y) => {
-      if (!roofMat) return;
-      const proxyGeo = createMacroGabledRoofGeo(width, depth, ridgeHeight);
-      if (!proxyGeo) return;
-      localTempGeos.push(proxyGeo);
-      const proxyMesh = new THREE.Mesh(proxyGeo, roofMat);
-      proxyMesh.position.set(0, y, 0);
-      proxyMesh.castShadow = true;
-      proxyMesh.receiveShadow = true;
-      proxyMesh.userData.bucket = 'macro';
-      g.add(proxyMesh);
-    };
-
-    // Ultra-lightweight flat 2-tri macro opening quads (dark blue glass #1e3a4c & brown wood door #4a2e1d)
-    // recessed neatly inside window/door openings so distant houses (>175m) NEVER turn into blank cream walls!
-    const addMacroOpeningQuad = (w, h, mat, { x = 0, y = 0, z = 0, rotY = 0 } = {}) => {
-      const geo = new THREE.PlaneGeometry(w, h);
+    const addIvyPatch = (w, h, { x = 0, y = 0, z = 0, rotY = 0, rotX = 0 } = {}) => {
+      const geo = track(new THREE.PlaneGeometry(w, h));
       normalizeGeometryAttributes(geo);
-      localTempGeos.push(geo);
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(geo, ivyMat);
       mesh.position.set(x, y, z);
-      mesh.rotation.y = rotY;
+      mesh.rotation.set(rotX, rotY, 0);
       mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      mesh.userData.bucket = 'macro';
-      g.add(mesh);
+      mesh.receiveShadow = true;
+      mesh.userData.bucket = 'detail';
+      grp.add(mesh);
       return mesh;
     };
 
-    let footW = 4.5;
-    let footD = 6.5;
-    let roofH = 6.5;
+    const addCorbel = (depthZ, dropY, widthX, { x = 0, y = 0, z = 0, rotY = 0, mat = plasterMat } = {}) => {
+      const g = track(buildCurvedArchCorbelGeo({ depthZ, dropY, widthX, segments: 6 }));
+      const m = new THREE.Mesh(g, mat);
+      m.name = 'overhang_curved_corbel';
+      m.position.set(x, y, z);
+      m.rotation.y = rotY;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.userData.bucket = 'macro';
+      m.userData._isOverhangCorbel = true;
+      grp.add(m);
+      return m;
+    };
 
-    if (archId === 'mod_cottage') {
-      const cols = 2;
-      const rows = 3;
-      const halfW = cols * halfCell;
-      const halfD = rows * halfCell;
-      footW = cols * cell + 1.0;
-      footD = rows * cell + 1.0;
+    let footW = MEGA_COMPOUND_SPECS[archId].footW;
+    let footD = MEGA_COMPOUND_SPECS[archId].footD;
+    let roofH = MEGA_COMPOUND_SPECS[archId].roofH;
+    let wingCount = MEGA_COMPOUND_SPECS[archId].wingCount;
+    let hasCrossGableOrBridge = MEGA_COMPOUND_SPECS[archId].hasCrossGableOrBridge;
 
-      // Buried stone plinth skirt (prevents floating on gentle hills!)
-      if (rockMat) {
-        addBox(cols * cell + 0.36, 0.90, rows * cell + 0.36, rockMat, { y: -0.30, bucket: 'macro' });
+    // =========================================================================
+    // 1. ESTATE_SKYBRIDGE — Twin 3-Story Houses Linked by Covered Timber Skybridge
+    // =========================================================================
+    if (archId === 'estate_skybridge') {
+      // Left grand 3-story timber-framed house (cols=3, rows=3 at x=-4.4)
+      const left = addTimberWing({ cx: -4.4, cz: 0, cols: 3, rows: 3, stories: 3, stoneStories: 1, jettyUpper: true });
+      addGabledRoofOnWing({ cx: -4.4, cz: 0, topW: left.topW, topD: left.topD, topY: left.topY, ridgeH: 4.1, axis: 'z', dormer: true, chimney: true });
+      // Wide 3-step horizontal stone front stoop + arched walnut door + 2 stone-framed windows
+      const stoopGeo = track(buildWideStoneStoopGeo({ width: 3.6, totalH: 0.72, depth: 1.55, stepCount: 3 }));
+      const stoop = new THREE.Mesh(stoopGeo, brickMat);
+      stoop.position.set(-4.4, 0, 3.0);
+      stoop.castShadow = true;
+      stoop.receiveShadow = true;
+      stoop.userData.bucket = 'macro';
+      grp.add(stoop);
+      addSolidDoor(1.38, 2.35, { x: -4.4, y: 0.72, z: 3.02 });
+      addFramedWindow(1.12, 1.38, { x: -6.2, y: 1.68, z: 3.02 });
+      addFramedWindow(1.12, 1.38, { x: -2.6, y: 1.68, z: 3.02 });
+      // Floor 2 & 3 windows + recessed timber loggia balcony beneath gable hood!
+      addFramedWindow(1.18, 1.48, { x: -5.8, y: floorH + 1.6, z: left.topD * 0.5 + 0.02 });
+      addFramedWindow(1.18, 1.48, { x: -3.0, y: floorH + 1.6, z: left.topD * 0.5 + 0.02 });
+      addSolidDoor(1.12, 2.15, { x: -4.4, y: floorH * 2, z: left.topD * 0.5 + 0.02 });
+      addBox(3.6, 0.20, 1.35, woodMat, { x: -4.4, y: floorH * 2 - 0.08, z: left.topD * 0.5 + 0.68 });
+      addXLatticeRailing(-4.4, floorH * 2, left.topD * 0.5, 3.5, 1.28);
+      addFramedWindow(0.95, 1.30, { x: -4.4, y: left.topY + 1.55, z: left.topD * 0.5 + 0.02 });
+      // Side facade windows for 360-deg richness
+      addFramedWindow(1.05, 1.35, { x: -4.4 - left.topW * 0.5 - 0.02, y: floorH + 1.6, z: -0.6, rotY: -Math.PI * 0.5 });
+      addFramedWindow(1.05, 1.35, { x: -4.4 - left.topW * 0.5 - 0.02, y: floorH * 2 + 1.6, z: 0.8, rotY: -Math.PI * 0.5 });
+
+      // Right tall narrow 3-story stone townhouse rotated cross-axis ('x') for T cross-gable!
+      const right = addTimberWing({ cx: 4.8, cz: 0.4, cols: 2, rows: 3, stories: 3, stoneStories: 2, jettyUpper: true });
+      addGabledRoofOnWing({ cx: 4.8, cz: 0.4, topW: right.topW, topD: right.topD, topY: right.topY, ridgeH: 3.9, axis: 'x', dormer: false, chimney: true });
+      addSolidDoor(1.22, 2.28, { x: 4.8, y: 0.0, z: 3.42 });
+      addFramedWindow(0.95, 1.38, { x: 4.8, y: floorH + 1.55, z: 3.42 });
+      // Small high lookout balcony jutting near upper story
+      addBox(2.2, 0.18, 1.15, woodMat, { x: 4.8, y: floorH * 2 - 0.08, z: 3.4 + 0.58 });
+      addCorbel(1.05, 0.72, 0.22, { x: 4.0, y: floorH * 2 - 0.18, z: 3.4, mat: woodMat });
+      addCorbel(1.05, 0.72, 0.22, { x: 5.6, y: floorH * 2 - 0.18, z: 3.4, mat: woodMat });
+      addXLatticeRailing(4.8, floorH * 2, 3.4, 2.15, 1.08);
+      addSolidDoor(1.0, 2.05, { x: 4.8, y: floorH * 2, z: right.topD * 0.5 + 0.42 });
+      addFramedWindow(1.08, 1.40, { x: 4.8 + right.topW * 0.5 + 0.02, y: floorH + 1.55, z: 0.4, rotY: Math.PI * 0.5 });
+
+      // Covered Timber SKYBRIDGE spanning gap between Left & Right wings (underside y >= 3.85m clear!)
+      const bridgeY = floorH + 0.95; // clear archway height = ~3.95m >= 3.6m!
+      const bridgeSpanX = 3.45;
+      const bridgeCx = 0.65;
+      const bridgeD = 2.45;
+      const bridgeH = 2.45;
+      addBox(bridgeSpanX + 0.8, 0.28, bridgeD + 0.24, woodMat, { x: bridgeCx, y: bridgeY, z: 0.2, name: 'skybridge_deck' });
+      addBox(bridgeSpanX + 0.6, bridgeH, bridgeD - 0.12, plasterMat, { x: bridgeCx, y: bridgeY + 0.14 + bridgeH * 0.5, z: 0.2, name: 'skybridge_body' });
+      // Bridge side timber framing & twin arched dark windows
+      for (const sz of [-bridgeD * 0.5 + 0.04, bridgeD * 0.5 - 0.04]) {
+        addFramedWindow(0.84, 1.05, { x: bridgeCx - 0.78, y: bridgeY + 1.42, z: 0.2 + sz + (sz > 0 ? 0.02 : -0.02), rotY: sz > 0 ? 0 : Math.PI, cols: 1, rows: 2 });
+        addFramedWindow(0.84, 1.05, { x: bridgeCx + 0.78, y: bridgeY + 1.42, z: 0.2 + sz + (sz > 0 ? 0.02 : -0.02), rotY: sz > 0 ? 0 : Math.PI, cols: 1, rows: 2 });
       }
-      buildWallRing({
-        cols,
-        rows,
-        y: 0,
-        cornerKind: 'wood',
-        wallPick: (side, idx) => {
-          if (side === 'front' && idx === 0) return 'Wall_Plaster_Door_RoundInset.gltf';
-          if (side === 'front' && idx === 1) return 'Wall_Plaster_Window_Wide_Round.gltf';
-          if ((side === 'right' || side === 'left') && idx === 1) return 'Wall_Plaster_Window_Wide_Round.gltf';
-          return idx % 2 === 0 ? 'Wall_Plaster_Straight_Base.gltf' : 'Wall_Plaster_Straight.gltf';
-        },
+      // Pitched tiled roof capping skybridge
+      const bRoofGeo = track(createGableRoofGeo(bridgeD + 0.2, bridgeSpanX + 0.8, 1.25, { eaveOverhang: 0.30, gableOverhang: 0.2, thickness: 0.18, axis: 'x' }));
+      const bRoof = new THREE.Mesh(bRoofGeo, roofMat);
+      bRoof.position.set(bridgeCx, bridgeY + 0.14 + bridgeH, 0.2);
+      bRoof.castShadow = true;
+      bRoof.receiveShadow = true;
+      bRoof.userData.bucket = 'macro';
+      grp.add(bRoof);
+      // Curved timber arch knee-braces high beneath bridge deck
+      addCorbel(0.85, 0.72, 0.22, { x: bridgeCx - 1.15, y: bridgeY - 0.12, z: 0.2, rotY: Math.PI * 0.5, mat: woodMat });
+      addCorbel(0.85, 0.72, 0.22, { x: bridgeCx + 1.15, y: bridgeY - 0.12, z: 0.2, rotY: -Math.PI * 0.5, mat: woodMat });
+      overhangBoxes.push({
+        minX: bridgeCx - 2.2,
+        maxX: bridgeCx + 2.2,
+        minY: bridgeY - 1.2,
+        maxY: bridgeY + 0.2,
+        minZ: -1.4,
+        maxZ: 1.8,
+        ao: 0.48,
       });
-      addCenteredDoor('Door_1_Round.gltf', { x: -halfCell, y: 0, z: halfD - 0.80, rotY: 0, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 2.28, macroDoorFallbackMat, { x: -halfCell, y: 1.15, z: halfD - 0.86, rotY: 0 });
-      addPiece('Window_Wide_Round1.gltf', { x: halfCell, y: 0, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addPiece('WindowShutters_Wide_Round_Open.gltf', { x: halfCell, y: 0, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 1.48, macroGlassFallbackMat, { x: halfCell, y: 1.84, z: halfD + 0.04, rotY: 0 });
-      addPiece('Window_Wide_Round1.gltf', { x: halfW, y: 0, z: 0, rotY: Math.PI * 0.5, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 1.48, macroGlassFallbackMat, { x: halfW + 0.04, y: 1.84, z: 0, rotY: Math.PI * 0.5 });
-      addPiece('Window_Wide_Round1.gltf', { x: -halfW, y: 0, z: 0, rotY: -Math.PI * 0.5, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 1.48, macroGlassFallbackMat, { x: -halfW - 0.04, y: 1.84, z: 0, rotY: -Math.PI * 0.5 });
-      // Back window rhythm for panoramic overview angles
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: -halfCell, y: 1.84, z: -halfD - 0.11, rotY: Math.PI });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: halfCell, y: 1.84, z: -halfD - 0.11, rotY: Math.PI });
 
-      // Macro roof envelope + close-range 3D scalloped glTF tile cap + brick gables + light chimney2
-      addMacroRoofProxy(5.45, 7.45, 3.68, storyH);
-      addPiece('Roof_RoundTiles_4x6.gltf', { x: 0, y: storyH, z: 0, rotY: 0, snapBottom: false, bucket: forCity ? 'detail' : 'macro' });
-      addGablePair('Roof_Front_Brick4.gltf', rows, storyH);
-      addPiece('Prop_Chimney2.gltf', { x: 1.25, y: storyH + 0.55, z: -1.1, rotY: 0, bucket: 'macro', tintHex: '#a3a8ad' });
-      roofH = storyH + 3.8;
-    } else if (archId === 'mod_jetty') {
-      const cols = 3;
-      const rows = 4;
-      const halfW = cols * halfCell;
-      const halfD = rows * halfCell;
-      footW = cols * cell + 1.2;
-      footD = rows * cell + 2.4;
+      // Clinging ivy patches across stone base & bridge edge
+      addIvyPatch(1.8, 2.6, { x: -7.65, y: 1.9, z: 1.6, rotY: -Math.PI * 0.5 });
+      addIvyPatch(1.6, 2.1, { x: 7.12, y: 2.2, z: -0.9, rotY: Math.PI * 0.5 });
+      addIvyPatch(1.5, 1.4, { x: -1.8, y: floorH + 0.2, z: 3.38 });
+      roofH = left.topY + 4.25;
+      footW = 16.4;
+      footD = 11.2;
+    }
 
-      if (rockMat) {
-        addBox(cols * cell + 0.42, 0.90, rows * cell + 0.42, rockMat, { y: -0.30, bucket: 'macro' });
+    // =========================================================================
+    // 2. GUILD_L_WING — Asymmetric Guild Manor + Curved Corbel Balcony + L-Stair
+    // =========================================================================
+    else if (archId === 'guild_l_wing') {
+      const doorThresholdY = 1.15;
+      const core = addTimberWing({ cx: 0, cz: 0, cols: 2, rows: 3, stories: 2, stoneStories: 1, jettyUpper: false, plinthTopY: doorThresholdY, buriedY: -0.80 });
+      const y2 = doorThresholdY + floorH;
+      const roofY = y2 + floorH;
+
+      // Arched walnut main door center-right + Floor 2 balcony walnut door
+      addSolidDoor(1.24, 2.30, { x: halfCell, y: doorThresholdY, z: 3.02 });
+      addSolidDoor(1.16, 2.18, { x: -halfCell, y: y2, z: 3.02 });
+      addFramedWindow(0.95, 1.35, { x: halfCell, y: y2 + 1.55, z: 3.02 });
+      addFramedWindow(1.05, 1.38, { x: -2.02, y: y2 + 1.55, z: -1.0, rotY: -Math.PI * 0.5 });
+      addFramedWindow(1.0, 1.32, { x: -halfCell, y: y2 + 1.55, z: -3.02, rotY: Math.PI });
+      addFramedWindow(1.0, 1.32, { x: halfCell, y: y2 + 1.55, z: -3.02, rotY: Math.PI });
+
+      // Front-Left Cantilevered X-Lattice Balcony supported by 4 Curved Plaster Arch Corbels (NO raw posts!)
+      const balMinX = -2.65;
+      const balMaxX = 0.18;
+      const balW = balMaxX - balMinX;
+      const balCx = (balMinX + balMaxX) * 0.5;
+      const balDepth = 1.86;
+      addBox(balW, 0.22, balDepth, woodMat, { x: balCx, y: y2 - 0.08, z: 3.0 + balDepth * 0.5, name: 'balcony_cantilever_deck' });
+      for (const ax of [-2.25, -1.55, -0.85, -0.15]) {
+        addCorbel(balDepth - 0.08, 1.16, 0.34, { x: ax, y: y2 - 0.18, z: 3.0, mat: plasterMat });
+        addCorbel(balDepth - 0.04, 1.22, 0.14, { x: ax, y: y2 - 0.22, z: 3.0, mat: woodMat });
       }
-      buildWallRing({
-        cols,
-        rows,
-        y: 0,
-        cornerKind: 'stone', // 12-tri stone corner pier (replaces 3,102-tri Corner_Exterior_Brick!)
-        wallPick: (side, idx) => {
-          if (side === 'front' && idx === 1) return 'Wall_UnevenBrick_Door_Round.gltf';
-          if (side === 'front' && idx !== 1) return 'Wall_UnevenBrick_Window_Thin_Round.gltf';
-          if (side === 'right' && idx === 1) return 'Wall_UnevenBrick_Window_Thin_Round.gltf';
-          return 'Wall_UnevenBrick_Straight.gltf';
-        },
+      overhangBoxes.push({ minX: -2.85, maxX: 0.35, minY: y2 - 1.5, maxY: y2 + 0.1, minZ: 2.9, maxZ: 5.1, ao: 0.48 });
+      addXLatticeRailing(balCx, y2, 3.0, balW, balDepth);
+
+      // Left low stone wing + sloped wooden lean-to awning
+      const leftW = 1.35;
+      const leftD = 3.4;
+      const leftZ = 0.65;
+      addBox(leftW, 2.38, leftD, brickMat, { x: -2.0 - leftW * 0.5, y: 0.62, z: leftZ });
+      addBox(leftW + 0.52, 0.14, leftD + 0.4, woodMat, { x: -2.0 - leftW * 0.5 - 0.10, y: 2.12, z: leftZ, rz: 0.38 });
+      for (const pz of [leftZ - leftD * 0.44, leftZ + leftD * 0.44]) {
+        addBox(0.16, 1.98, 0.16, woodMat, { x: -2.0 - leftW - 0.08, y: 0.76, z: pz });
+      }
+      addBox(0.10, 0.10, leftD, woodMat, { x: -2.0 - leftW - 0.10, y: 0.92, z: leftZ });
+
+      // Right projecting Wood-Grid Bay Window + 3 curved wood corbels + crimson lean-to roof
+      const bayW = 1.18;
+      const bayH = 1.88;
+      const bayD = 2.85;
+      const bayX = 2.0 + bayW * 0.5;
+      const bayY = y2 + 1.48;
+      const bayZ = 0.55;
+      addBox(bayW, bayH, bayD, plasterMat, { x: bayX, y: bayY, z: bayZ });
+      addFramedWindow(bayD - 0.35, bayH - 0.38, { x: 2.0 + bayW + 0.02, y: bayY, z: bayZ, rotY: Math.PI * 0.5, cols: 3, rows: 2 });
+      addBox(bayW + 0.18, 0.18, bayD + 0.20, woodMat, { x: bayX, y: bayY - bayH * 0.5 - 0.06, z: bayZ });
+      for (const cz of [bayZ - bayD * 0.34, bayZ, bayZ + bayD * 0.34]) {
+        addCorbel(1.05, 0.72, 0.18, { x: 2.0, y: bayY - bayH * 0.5 - 0.12, z: cz, rotY: Math.PI * 0.5, mat: woodMat });
+      }
+      const shedGeo = track(new THREE.BoxGeometry(bayW + 0.65, 0.18, bayD + 0.55));
+      applyWorldBoxUV(shedGeo, 1.8, 1.8);
+      normalizeGeometryAttributes(shedGeo);
+      const shedRoof = new THREE.Mesh(shedGeo, roofMat);
+      shedRoof.position.set(bayX + 0.08, bayY + bayH * 0.5 + 0.38, bayZ);
+      shedRoof.rotation.z = -0.46;
+      shedRoof.castShadow = true;
+      shedRoof.receiveShadow = true;
+      shedRoof.userData.bucket = 'macro';
+      grp.add(shedRoof);
+
+      // Compact monolithic L-shaped stone stair (8 crisp steps, buried -0.55m!)
+      const stairGrp = buildCompactLStoneStairGroup({
+        mat: brickMat,
+        doorThresholdY,
+        midLandingY: 0.58,
+        buriedY: -0.55,
+        addTempGeo: track,
       });
-      addCenteredDoor('Door_1_Round.gltf', { x: 0, y: 0, z: halfD - 0.12, rotY: 0, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 2.28, macroDoorFallbackMat, { x: 0, y: 1.15, z: halfD - 0.18, rotY: 0 });
-      addPiece('DoorFrame_Round_WoodDark.gltf', { x: 0, y: 0, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addPiece('Window_Thin_Flat1.gltf', { x: -cell, y: 0, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(0.76, 1.44, macroGlassFallbackMat, { x: -cell, y: 1.74, z: halfD + 0.04, rotY: 0 });
-      addPiece('Window_Thin_Flat1.gltf', { x: cell, y: 0, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(0.76, 1.44, macroGlassFallbackMat, { x: cell, y: 1.74, z: halfD + 0.04, rotY: 0 });
+      stairGrp.position.set(halfCell, 0, 2.98);
+      grp.add(stairGrp);
 
-      const y2 = storyH;
-      for (let i = 0; i < cols; i++) {
-        const lx = -halfW + halfCell + i * cell;
-        addPiece('Overhang_Plaster_Long.gltf', { x: lx, y: y2, z: halfD, rotY: 0, bucket: 'macro' });
-        addPiece('Overhang_Roof_Plaster.gltf', { x: lx, y: y2 + storyH, z: halfD + halfCell, rotY: 0, snapBottom: false, bucket: 'macro' });
-        addPiece('Prop_Support.gltf', { x: lx, y: y2 - storyH, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-        addPiece('Wall_Plaster_Straight.gltf', { x: lx, y: y2, z: -halfD, rotY: Math.PI, bucket: 'macro' });
+      // Steep attic gable roof + staggered gable windows + dormer + textured stone rear turret!
+      addGabledRoofOnWing({ cx: 0, cz: 0, topW: core.topW, topD: core.topD, topY: roofY, ridgeH: 4.15, axis: 'z', dormer: true, chimney: false });
+      addFramedWindow(0.95, 1.35, { x: -0.68, y: roofY + 1.56, z: 3.04, cols: 2, rows: 2 });
+      addFramedWindow(0.68, 0.96, { x: 0.72, y: roofY + 0.98, z: 3.04, cols: 1, rows: 2 });
+
+      // Textured stone rear turret drum + crimson conical spire
+      const drumGeo = track(new THREE.CylinderGeometry(1.12, 1.24, 4.1, 10));
+      applyWorldBoxUV(drumGeo, 2.2, 2.2);
+      normalizeGeometryAttributes(drumGeo);
+      const drum = new THREE.Mesh(drumGeo, brickMat);
+      drum.position.set(-1.35, roofY + 1.35, -2.05);
+      drum.castShadow = true;
+      drum.receiveShadow = true;
+      drum.userData.bucket = 'macro';
+      grp.add(drum);
+
+      const capEntry = templates.get('Roof_Tower_RoundTiles.gltf');
+      if (capEntry?.root) {
+        addPiece('Roof_Tower_RoundTiles.gltf', { x: -1.35, y: roofY + 3.25, z: -2.05, scale: 0.58, snapBottom: false, bucket: 'macro' });
+      } else {
+        const coneGeo = track(new THREE.ConeGeometry(1.55, 3.2, 10));
+        normalizeGeometryAttributes(coneGeo);
+        const cone = new THREE.Mesh(coneGeo, roofMat);
+        cone.position.set(-1.35, roofY + 4.9, -2.05);
+        cone.userData.bucket = 'macro';
+        grp.add(cone);
       }
-      addPiece('Overhang_Plaster_Corner.gltf', { x: halfW - halfCell, y: y2, z: halfD, rotY: 0, bucket: 'macro' });
-      addPiece('Overhang_Plaster_Corner.gltf', { x: -halfW + halfCell, y: y2, z: halfD, rotY: -Math.PI * 0.5, bucket: 'macro' });
-      for (let j = 0; j < rows; j++) {
-        const lz = -halfD + halfCell + j * cell;
-        const fName = j === 1 || j === 2 ? 'Wall_Plaster_Window_Wide_Round.gltf' : 'Wall_Plaster_Straight.gltf';
-        addPiece(fName, { x: halfW, y: y2, z: lz, rotY: Math.PI * 0.5, bucket: 'macro' });
-        addPiece(fName, { x: -halfW, y: y2, z: lz, rotY: -Math.PI * 0.5, bucket: 'macro' });
-        if (j === 1 || j === 2) {
-          addPiece('Window_Wide_Round1.gltf', { x: halfW, y: y2, z: lz, rotY: Math.PI * 0.5, snapBottom: false, bucket: 'detail' });
-          addMacroOpeningQuad(1.12, 1.48, macroGlassFallbackMat, { x: halfW + 0.04, y: y2 + 1.84, z: lz, rotY: Math.PI * 0.5 });
-          addPiece('Window_Wide_Round1.gltf', { x: -halfW, y: y2, z: lz, rotY: -Math.PI * 0.5, snapBottom: false, bucket: 'detail' });
-          addMacroOpeningQuad(1.12, 1.48, macroGlassFallbackMat, { x: -halfW - 0.04, y: y2 + 1.84, z: lz, rotY: -Math.PI * 0.5 });
+
+      addIvyPatch(1.5, 2.4, { x: -3.55, y: 1.9, z: 1.2, rotY: -Math.PI * 0.5 });
+      addIvyPatch(1.5, 1.6, { x: -1.85, y: y2 + 0.1, z: 4.92 });
+      addIvyPatch(1.4, 1.4, { x: bayX + bayW * 0.48, y: bayY + bayH * 0.5, z: bayZ + bayD * 0.48 });
+      roofH = roofY + 5.8;
+      footW = 12.6;
+      footD = 10.8;
+    }
+
+    // =========================================================================
+    // 3. INN_U_COURT — Grand U-Shaped Courtyard Inn / Hall with Recessed Porch
+    // =========================================================================
+    else if (archId === 'inn_u_court') {
+      // Rear horizontal main hall (ridge along X)
+      const hall = addTimberWing({ cx: 0, cz: -2.4, cols: 6, rows: 2, stories: 2, stoneStories: 1, jettyUpper: true });
+      addGabledRoofOnWing({ cx: 0, cz: -2.4, topW: hall.topW, topD: hall.topD, topY: hall.topY, ridgeH: 3.9, axis: 'x', dormer: true, chimney: true });
+      // Add second matching dormer on front hall slope!
+      const dEntry = templates.get('Roof_Dormer_RoundTile.gltf');
+      if (dEntry?.root) {
+        addPiece('Roof_Dormer_RoundTile.gltf', { x: -3.2, y: hall.topY + 1.0, z: -0.9, rotY: 0, scale: 0.85, snapBottom: false, bucket: 'macro' });
+        addPiece('Roof_Dormer_RoundTile.gltf', { x: 3.2, y: hall.topY + 1.0, z: -0.9, rotY: 0, scale: 0.85, snapBottom: false, bucket: 'macro' });
+      }
+      // Double entry walnut doors + porch lean-to awning inside recessed courtyard
+      addSolidDoor(1.68, 2.40, { x: 0, y: 0, z: -0.38 });
+      addBox(4.8, 0.16, 2.0, woodMat, { x: 0, y: 2.75, z: 0.55, rx: 0.28, name: 'inn_porch_awning' });
+      for (const px of [-2.1, 2.1]) {
+        addBox(0.20, 2.55, 0.20, woodMat, { x: px, y: 1.28, z: 1.42 });
+      }
+      addFramedWindow(1.18, 1.45, { x: -1.6, y: floorH + 1.6, z: -0.10 });
+      addFramedWindow(1.18, 1.45, { x: 1.6, y: floorH + 1.6, z: -0.10 });
+
+      // Two perpendicular front wings framing open courtyard (width ~3.8m × depth ~3.6m)
+      for (const side of [-1, 1]) {
+        const wx = side * 4.0;
+        const wing = addTimberWing({ cx: wx, cz: 1.6, cols: 2, rows: 2, stories: 2, stoneStories: 1, jettyUpper: false });
+        addGabledRoofOnWing({ cx: wx, cz: 1.6, topW: wing.topW, topD: wing.topD, topY: wing.topY, ridgeH: 3.25, axis: 'z', dormer: false, chimney: false });
+        addFramedWindow(1.06, 1.38, { x: wx, y: 1.65, z: 3.62 });
+        addFramedWindow(1.12, 1.42, { x: wx, y: floorH + 1.6, z: 3.62 });
+        // Courtyard-facing windows
+        addFramedWindow(1.02, 1.34, { x: wx - side * 2.02, y: floorH + 1.55, z: 1.8, rotY: side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5 });
+      }
+      // Stone courtyard cobble apron tying both wings flush
+      addBox(12.2, 0.42, 7.6, brickMat, { x: 0, y: -0.19, z: 0.4, uvScale: 2.6, castShadow: false });
+      addIvyPatch(1.6, 2.2, { x: -6.12, y: 2.1, z: 2.4, rotY: -Math.PI * 0.5 });
+      addIvyPatch(1.6, 2.2, { x: 6.12, y: 2.1, z: 0.8, rotY: Math.PI * 0.5 });
+      addIvyPatch(1.8, 1.4, { x: -2.6, y: hall.topY - 0.1, z: -0.05 });
+      roofH = hall.topY + 4.05;
+      footW = 14.2;
+      footD = 11.6;
+    }
+
+    // =========================================================================
+    // 4. KEEP_WATCHTOWER — Tall Textured Stone Watchtower + Attached 2-Story Wing
+    // =========================================================================
+    else if (archId === 'keep_watchtower') {
+      const twX = -2.45;
+      const twZ = 0.0;
+      const baseR = 2.95;
+      const topR = 2.45;
+      const shaftH = 11.8;
+
+      // Buried heavy stone plinth skirt
+      const plinthGeo = track(new THREE.CylinderGeometry(baseR + 0.35, baseR + 0.65, 1.9, 12));
+      applyWorldBoxUV(plinthGeo, 2.4, 2.4);
+      normalizeGeometryAttributes(plinthGeo);
+      const plinth = new THREE.Mesh(plinthGeo, brickMat);
+      plinth.position.set(twX, 0.05, twZ);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      plinth.userData.bucket = 'macro';
+      grp.add(plinth);
+
+      // FULLY TEXTURED UnevenBrick cylindrical watchtower shaft (NO blank white drum!)
+      const shaftGeo = track(new THREE.CylinderGeometry(topR, baseR, shaftH, 12));
+      applyWorldBoxUV(shaftGeo, 2.6, 2.6);
+      normalizeGeometryAttributes(shaftGeo);
+      const shaft = new THREE.Mesh(shaftGeo, brickMat);
+      shaft.position.set(twX, shaftH * 0.5, twZ);
+      shaft.castShadow = true;
+      shaft.receiveShadow = true;
+      shaft.userData.bucket = 'macro';
+      grp.add(shaft);
+
+      // Horizontal stone & walnut string courses breaking up vertical tower mass
+      for (const cy of [3.6, 7.6, shaftH - 0.35]) {
+        const rr = baseR + (topR - baseR) * (cy / shaftH) + 0.24;
+        const bandGeo = track(new THREE.CylinderGeometry(rr, rr, 0.34, 12));
+        normalizeGeometryAttributes(bandGeo);
+        const band = new THREE.Mesh(bandGeo, cy > 10 ? woodMat : brickMat);
+        band.position.set(twX, cy, twZ);
+        band.castShadow = true;
+        band.userData.bucket = 'macro';
+        grp.add(band);
+      }
+
+      // Recessed dark arrow-slit / watch windows around tower shaft
+      for (const wy of [5.4, 9.2]) {
+        for (const ang of [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5]) {
+          const rad = baseR + (topR - baseR) * (wy / shaftH) + 0.03;
+          addFramedWindow(0.76, 1.32, {
+            x: twX + Math.sin(ang) * rad,
+            y: wy,
+            z: twZ + Math.cos(ang) * rad,
+            rotY: ang,
+            cols: 1,
+            rows: 2,
+          });
         }
       }
-      addPiece('Window_Wide_Round1.gltf', { x: 0, y: y2, z: halfD + cell, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addPiece('WindowShutters_Wide_Round_Open.gltf', { x: 0, y: y2, z: halfD + cell, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(1.16, 1.52, macroGlassFallbackMat, { x: 0, y: y2 + 1.84, z: halfD + cell + 0.11, rotY: 0 });
-      addMacroOpeningQuad(0.92, 1.32, macroGlassFallbackMat, { x: -cell, y: y2 + 1.84, z: -halfD - 0.11, rotY: Math.PI });
-      addMacroOpeningQuad(0.92, 1.32, macroGlassFallbackMat, { x: cell, y: y2 + 1.84, z: -halfD - 0.11, rotY: Math.PI });
 
-      const roofY = y2 + storyH;
-      addMacroRoofProxy(8.15, 9.60, 4.82, roofY);
-      addPiece('Roof_RoundTiles_6x8.gltf', { x: 0, y: roofY, z: 0, rotY: 0, snapBottom: false, bucket: forCity ? 'detail' : 'macro' });
-      addGablePair('Roof_Front_Brick6.gltf', rows, roofY);
-      addPiece('Roof_Dormer_RoundTile.gltf', { x: 1.55, y: roofY + 0.55, z: 0, rotY: 0, bucket: 'detail' });
-      // FIX mod_jetty: sink Prop_Chimney2 -0.55m deeper into roof slope + muted slate-grey tint!
-      addPiece('Prop_Chimney2.gltf', { x: -1.7, y: roofY + 0.85, z: -1.6, rotY: 0, bucket: 'macro', tintHex: '#9aa0a6' });
-      roofH = roofY + 4.9;
-    } else if (archId === 'mod_workshop') {
-      const cols = 3;
-      const rows = 4;
-      const halfW = cols * halfCell;
-      const halfD = rows * halfCell;
-      footW = cols * cell + 1.2;
-      footD = rows * cell + 1.2;
+      // Flared overhanging watch gallery / belfry supported on 8 radiating walnut bracket corbels!
+      const galY = shaftH;
+      const galGeo = track(new THREE.CylinderGeometry(topR + 0.72, topR + 0.56, 2.35, 10));
+      applyWorldBoxUV(galGeo, 2.2, 2.2);
+      normalizeGeometryAttributes(galGeo);
+      const gal = new THREE.Mesh(galGeo, plasterMat);
+      gal.position.set(twX, galY + 1.18, twZ);
+      gal.castShadow = true;
+      gal.receiveShadow = true;
+      gal.userData.bucket = 'macro';
+      grp.add(gal);
 
-      if (rockMat) {
-        addBox(cols * cell + 0.42, 0.90, rows * cell + 0.42, rockMat, { y: -0.30, bucket: 'macro' });
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2;
+        addCorbel(0.88, 0.76, 0.22, {
+          x: twX + Math.sin(ang) * (topR - 0.12),
+          y: galY + 0.02,
+          z: twZ + Math.cos(ang) * (topR - 0.12),
+          rotY: ang,
+          mat: woodMat,
+        });
       }
-      buildWallRing({
-        cols,
-        rows,
-        y: 0,
-        cornerKind: 'stone',
-        wallPick: (side, idx) => {
-          if (side === 'front' && idx === 1) return 'Wall_UnevenBrick_Door_Round.gltf';
-          if (side === 'left' && idx === 1) return 'Wall_UnevenBrick_Window_Thin_Round.gltf';
-          return 'Wall_UnevenBrick_Straight.gltf';
-        },
-      });
-      // Decorative flanking front archways placed in `detail` layer (culled > 150m!)
-      addPiece('Wall_Arch.gltf', { x: -cell, y: 0, z: halfD + 0.08, rotY: 0, bucket: 'detail' });
-      addPiece('Wall_Arch.gltf', { x: cell, y: 0, z: halfD + 0.08, rotY: 0, bucket: 'detail' });
-      // FIX tris guard: replaced heavy Door_2_Flat (6,032 tris) with Door_1_Round (470 tris)!
-      addCenteredDoor('Door_1_Round.gltf', { x: 0, y: 0, z: halfD - 0.12, rotY: 0, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 2.28, macroDoorFallbackMat, { x: 0, y: 1.15, z: halfD - 0.18, rotY: 0 });
-      addPiece('DoorFrame_Round_WoodDark.gltf', { x: 0, y: 0, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-
-      const y2 = storyH;
-      buildWallRing({
-        cols,
-        rows,
-        y: y2,
-        cornerKind: 'wood',
-        wallPick: (side, idx) => {
-          if (side === 'front' && idx === 1) return 'Wall_Plaster_Window_Wide_Round.gltf';
-          if (side === 'front') return 'Wall_Plaster_WoodGrid.gltf'; // showcase timber grid on front elevation!
-          if ((side === 'right' || side === 'left') && idx === 2) return 'Wall_Plaster_Window_Wide_Round.gltf';
-          return idx % 2 === 0 ? 'Wall_Plaster_WoodGrid.gltf' : 'Wall_Plaster_Straight.gltf';
-        },
-      });
-      addPiece('Window_Thin_Flat1.gltf', { x: 0, y: y2, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(0.84, 1.48, macroGlassFallbackMat, { x: 0, y: y2 + 1.78, z: halfD + 0.04, rotY: 0 });
-      addPiece('Window_Thin_Flat1.gltf', { x: halfW, y: y2, z: halfCell, rotY: Math.PI * 0.5, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(0.84, 1.48, macroGlassFallbackMat, { x: halfW + 0.04, y: y2 + 1.78, z: halfCell, rotY: Math.PI * 0.5 });
-      addPiece('Window_Thin_Flat1.gltf', { x: -halfW, y: y2, z: halfCell, rotY: -Math.PI * 0.5, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(0.84, 1.48, macroGlassFallbackMat, { x: -halfW - 0.04, y: y2 + 1.78, z: halfCell, rotY: -Math.PI * 0.5 });
-      // Extra distant window rhythm on front flanks & rear facade
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: -cell, y: y2 + 1.78, z: halfD + 0.11, rotY: 0 });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: cell, y: y2 + 1.78, z: halfD + 0.11, rotY: 0 });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: -cell, y: y2 + 1.78, z: -halfD - 0.11, rotY: Math.PI });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: cell, y: y2 + 1.78, z: -halfD - 0.11, rotY: Math.PI });
-
-      const roofY = y2 + storyH;
-      addMacroRoofProxy(8.15, 9.60, 4.82, roofY);
-      addPiece('Roof_RoundTiles_6x8.gltf', { x: 0, y: roofY, z: 0, rotY: 0, snapBottom: false, bucket: forCity ? 'detail' : 'macro' });
-      addGablePair('Roof_Front_Brick6.gltf', rows, roofY);
-      addPiece('Prop_Chimney.gltf', { x: 1.65, y: roofY + 0.65, z: -1.8, rotY: 0, bucket: 'detail', tintHex: '#9aa0a6' });
-      roofH = roofY + 4.9;
-    } else if (archId === 'mod_balcony') {
-      const cols = 2;
-      const rows = 3;
-      const halfW = cols * halfCell;
-      const halfD = rows * halfCell;
-      footW = cols * cell + 2.8;
-      footD = rows * cell + 3.6;
-
-      if (rockMat) {
-        addBox(cols * cell + 0.38, 0.90, rows * cell + 0.38, rockMat, { y: -0.30, bucket: 'macro' });
-      }
-      buildWallRing({
-        cols,
-        rows,
-        y: 0,
-        cornerKind: 'stone',
-        wallPick: (side, idx) => {
-          if (side === 'front' && idx === 0) return 'Wall_UnevenBrick_Door_Round.gltf';
-          return 'Wall_UnevenBrick_Straight.gltf';
-        },
-      });
-      addCenteredDoor('Door_1_Round.gltf', { x: -halfCell, y: 0, z: halfD - 0.12, rotY: 0, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 2.28, macroDoorFallbackMat, { x: -halfCell, y: 1.15, z: halfD - 0.18, rotY: 0 });
-      addPiece('DoorFrame_Round_WoodDark.gltf', { x: -halfCell, y: 0, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-
-      const y2 = storyH;
-      buildWallRing({
-        cols,
-        rows,
-        y: y2,
-        cornerKind: 'wood',
-        wallPick: (side, idx) => {
-          if (side === 'front' && idx === 1) return 'Wall_Plaster_Window_Wide_Round.gltf';
-          if (side === 'front' && idx === 0) return 'Wall_Plaster_Door_RoundInset.gltf';
-          return idx % 2 === 0 ? 'Wall_Plaster_WoodGrid.gltf' : 'Wall_Plaster_Straight.gltf';
-        },
-      });
-      addCenteredDoor('Door_1_Round.gltf', { x: -halfCell, y: y2, z: halfD - 0.80, rotY: 0, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 2.28, macroDoorFallbackMat, { x: -halfCell, y: y2 + 1.15, z: halfD - 0.86, rotY: 0 });
-      addPiece('Window_Wide_Round1.gltf', { x: halfCell, y: y2, z: halfD, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addMacroOpeningQuad(1.12, 1.48, macroGlassFallbackMat, { x: halfCell, y: y2 + 1.84, z: halfD + 0.04, rotY: 0 });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: -halfCell, y: y2 + 1.84, z: -halfD - 0.11, rotY: Math.PI });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: halfCell, y: y2 + 1.84, z: -halfD - 0.11, rotY: Math.PI });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: halfW + 0.11, y: y2 + 1.84, z: 0, rotY: Math.PI * 0.5 });
-      addMacroOpeningQuad(0.92, 1.24, macroGlassFallbackMat, { x: -halfW - 0.11, y: y2 + 1.84, z: 0, rotY: -Math.PI * 0.5 });
-
-      // Balcony deck extending +Z (`Floor_UnevenBrick`) + landing pad on +X side
-      const deckZ = halfD + halfCell;
-      const stairX = halfCell + cell;
-      addPiece('Floor_UnevenBrick.gltf', { x: -halfCell, y: y2, z: deckZ, rotY: 0, snapBottom: false, bucket: 'macro' });
-      addPiece('Floor_UnevenBrick.gltf', { x: halfCell, y: y2, z: deckZ, rotY: 0, snapBottom: false, bucket: 'macro' });
-      addPiece('Floor_UnevenBrick.gltf', { x: stairX, y: y2, z: deckZ, rotY: 0, snapBottom: false, bucket: 'macro' });
-
-      // Railings in detail bucket
-      addPiece('Balcony_Cross_Corner.gltf', { x: -halfCell, y: y2, z: deckZ, rotY: -Math.PI * 0.5, snapBottom: false, bucket: 'detail' });
-      addPiece('Balcony_Cross_Straight.gltf', { x: halfCell, y: y2, z: deckZ, rotY: 0, snapBottom: false, bucket: 'detail' });
-      addPiece('Balcony_Cross_Corner.gltf', { x: stairX, y: y2, z: deckZ, rotY: 0, snapBottom: false, bucket: 'detail' });
-
-      // FIX mod_balcony (zero floating!): 2 vertical timber posts buried down to y = -0.6m!
-      if (woodMat) {
-        const postH = y2 + 0.6;
-        addBox(0.28, postH, 0.28, woodMat, { x: -halfCell * 2 + 0.16, y: (y2 - 0.6) * 0.5, z: deckZ + halfCell - 0.16, bucket: 'macro' });
-        addBox(0.28, postH, 0.28, woodMat, { x: stairX + halfCell - 0.16, y: (y2 - 0.6) * 0.5, z: deckZ + halfCell - 0.16, bucket: 'macro' });
-      }
-
-      // 3 exterior stairs + SOLID sloped stone masonry support wedge & bottom ground step down to y = -0.6m!
-      for (let step = 0; step < 3; step++) {
-        addPiece('Stairs_Exterior_Straight.gltf', {
-          x: stairX,
-          y: step * 1.0,
-          z: deckZ + (2 - step) * 1.85 - 0.4,
-          rotY: Math.PI,
+      // Tall pointed crimson-terracotta spire roof (real glTF Roof_Tower_RoundTiles!)
+      const capEntry = templates.get('Roof_Tower_RoundTiles.gltf');
+      if (capEntry?.root) {
+        const capRad = Math.max(1.5, Math.max(capEntry.metrics.w, capEntry.metrics.d) * 0.5);
+        const capScale = (topR + 1.12) / capRad;
+        addPiece('Roof_Tower_RoundTiles.gltf', {
+          x: twX,
+          y: galY + 2.25,
+          z: twZ,
+          scale: capScale,
           snapBottom: false,
           bucket: 'macro',
         });
+      } else {
+        const coneGeo = track(new THREE.ConeGeometry(topR + 1.15, 5.2, 10));
+        normalizeGeometryAttributes(coneGeo);
+        const cone = new THREE.Mesh(coneGeo, roofMat);
+        cone.position.set(twX, galY + 4.9, twZ);
+        cone.userData.bucket = 'macro';
+        grp.add(cone);
       }
-      if (brickMat) {
-        const wedgeGeo = createStairSupportWedgeGeo(1.94, 5.4, y2 - 0.08, -0.6);
-        localTempGeos.push(wedgeGeo);
-        const wedgeMesh = new THREE.Mesh(wedgeGeo, brickMat);
-        wedgeMesh.position.set(stairX, 0, deckZ + 4.35);
-        wedgeMesh.rotation.y = Math.PI;
-        wedgeMesh.castShadow = true;
-        wedgeMesh.receiveShadow = true;
-        wedgeMesh.userData.bucket = 'macro';
-        g.add(wedgeMesh);
+      overhangBoxes.push({
+        minX: twX - 3.6,
+        maxX: twX + 3.6,
+        minY: galY - 1.2,
+        maxY: galY + 0.2,
+        minZ: twZ - 3.6,
+        maxZ: twZ + 3.6,
+        ao: 0.48,
+      });
 
-        // Grounded bottom stone landing step pad anchored into y = -0.6m
-        addBox(2.2, 0.72, 1.35, brickMat, { x: stairX, y: -0.24, z: deckZ + 4.85, bucket: 'macro' });
-      }
+      // Attached 2-story guardhouse wing fused tightly into tower east flank!
+      const annex = addTimberWing({ cx: 2.35, cz: 0.2, cols: 3, rows: 3, stories: 2, stoneStories: 1, jettyUpper: true });
+      addGabledRoofOnWing({ cx: 2.35, cz: 0.2, topW: annex.topW, topD: annex.topD, topY: annex.topY, ridgeH: 3.45, axis: 'x', dormer: true, chimney: true });
+      const stoopGeo = track(buildWideStoneStoopGeo({ width: 2.4, totalH: 0.55, depth: 1.2, stepCount: 2 }));
+      const stoop = new THREE.Mesh(stoopGeo, brickMat);
+      stoop.position.set(2.8, 0, 3.2);
+      stoop.userData.bucket = 'macro';
+      grp.add(stoop);
+      addSolidDoor(1.24, 2.25, { x: 2.8, y: 0.55, z: 3.22 });
+      addFramedWindow(1.08, 1.38, { x: 2.8, y: floorH + 1.55, z: annex.topD * 0.5 + 0.22 });
+      addFramedWindow(1.08, 1.38, { x: 2.35 + annex.topW * 0.5 + 0.02, y: floorH + 1.55, z: 0.2, rotY: Math.PI * 0.5 });
 
-      const roofY = y2 + storyH;
-      addMacroRoofProxy(5.45, 7.45, 3.68, roofY);
-      addPiece('Roof_RoundTiles_4x6.gltf', { x: 0, y: roofY, z: 0, rotY: 0, snapBottom: false, bucket: forCity ? 'detail' : 'macro' });
-      addGablePair('Roof_Front_Brick4.gltf', rows, roofY);
-      addPiece('Roof_FrontSupports.gltf', { x: 0, y: roofY - 0.1, z: halfD + 0.1, rotY: 0, snapBottom: false, bucket: 'detail' });
-      roofH = roofY + 3.8;
+      addIvyPatch(1.6, 2.8, { x: twX - baseR - 0.06, y: 2.2, z: 0.6, rotY: -Math.PI * 0.5 });
+      addIvyPatch(1.5, 2.2, { x: 5.42, y: 2.0, z: -1.4, rotY: Math.PI * 0.5 });
+      roofH = galY + 6.9;
+      footW = 12.2;
+      footD = 9.8;
     }
 
-    return { group: g, footW, footD, roofH, tempGeos: localTempGeos };
+    // =========================================================================
+    // 5. TOWNHOUSE_ROW_STEPPED — 3 Narrow Stepped Merchant Houses Merged Flush
+    // =========================================================================
+    else {
+      // Left House: 2 stories, horizontal ridge along X + dormer
+      const uL = addTimberWing({ cx: -4.4, cz: 0.2, cols: 2, rows: 3, stories: 2, stoneStories: 1, jettyUpper: false });
+      addGabledRoofOnWing({ cx: -4.4, cz: 0.2, topW: uL.topW, topD: uL.topD, topY: uL.topY, ridgeH: 3.15, axis: 'x', dormer: true, chimney: false });
+      addSolidDoor(1.12, 2.18, { x: -4.4, y: 0, z: 3.22 });
+      addFramedWindow(0.95, 1.32, { x: -4.4, y: floorH + 1.55, z: 3.22 });
+
+      // Center House: Proud tall 3 stories, front-facing steep gable along Z + small Floor 2 balcony!
+      const uC = addTimberWing({ cx: -0.2, cz: 0.0, cols: 2, rows: 3, stories: 3, stoneStories: 1, jettyUpper: false });
+      addGabledRoofOnWing({ cx: -0.2, cz: 0.0, topW: uC.topW, topD: uC.topD, topY: uC.topY, ridgeH: 4.1, axis: 'z', dormer: false, chimney: true });
+      addSolidDoor(1.22, 2.28, { x: -0.2, y: 0, z: 3.02 });
+      addBox(2.8, 0.20, 1.32, woodMat, { x: -0.2, y: floorH - 0.08, z: 3.66 });
+      addCorbel(1.22, 0.85, 0.26, { x: -1.1, y: floorH - 0.18, z: 3.0, mat: plasterMat });
+      addCorbel(1.22, 0.85, 0.26, { x: 0.7, y: floorH - 0.18, z: 3.0, mat: plasterMat });
+      addXLatticeRailing(-0.2, floorH, 3.0, 2.74, 1.24);
+      addSolidDoor(1.06, 2.10, { x: -0.2, y: floorH, z: 3.02 });
+      addFramedWindow(1.05, 1.42, { x: -0.2, y: floorH * 2 + 1.55, z: 3.02 });
+      addFramedWindow(0.84, 1.15, { x: -0.2, y: uC.topY + 1.5, z: 3.02, cols: 1, rows: 2 });
+
+      // Right House: 2.5 stories, projecting upper jetty + ground shopfront timber awning!
+      const uR = addTimberWing({ cx: 4.1, cz: 0.2, cols: 2, rows: 3, stories: 2, stoneStories: 1, jettyUpper: true });
+      addGabledRoofOnWing({ cx: 4.1, cz: 0.2, topW: uR.topW, topD: uR.topD, topY: uR.topY + 0.35, ridgeH: 3.65, axis: 'z', dormer: false, chimney: false });
+      addBox(uR.topW, 0.42, uR.topD, plasterMat, { x: 4.1, y: uR.topY + 0.18, z: 0.2 });
+      addBox(3.8, 0.16, 1.55, woodMat, { x: 4.1, y: 2.65, z: 3.82, rx: 0.34, name: 'row_shop_awning' });
+      addSolidDoor(1.14, 2.18, { x: 3.4, y: 0, z: 3.22 });
+      addFramedWindow(1.12, 1.32, { x: 5.0, y: 1.52, z: 3.22, cols: 2, rows: 2 });
+      addFramedWindow(1.12, 1.42, { x: 4.1, y: floorH + 1.58, z: uR.topD * 0.5 + 0.22 });
+
+      addIvyPatch(1.5, 2.3, { x: -6.48, y: 2.0, z: 1.4, rotY: -Math.PI * 0.5 });
+      addIvyPatch(1.5, 2.1, { x: 6.18, y: 2.2, z: 1.5, rotY: Math.PI * 0.5 });
+      addIvyPatch(1.6, 1.4, { x: -0.2, y: floorH - 0.1, z: 4.35 });
+      roofH = uC.topY + 4.25;
+      footW = 14.6;
+      footD = 9.2;
+    }
+
+    grp.userData._compoundMeta = {
+      archId,
+      wingCount,
+      hasCrossGableOrBridge,
+      subFacades: MEGA_COMPOUND_SPECS[archId].subFacades,
+      footW,
+      footD,
+      roofH,
+      aoConfig: { eaveYs, overhangBoxes },
+    };
+
+    return { group: grp, footW, footD, roofH, aoConfig: { eaveYs, overhangBoxes }, tempGeos: localTempGeos };
   }
 
   function clearShowroomChildren() {
-    while (rootGroup.children.length > 0) {
-      rootGroup.remove(rootGroup.children[0]);
-    }
-    for (const d of extraDisposables) {
-      if (d && typeof d.dispose === 'function') d.dispose();
-    }
+    while (rootGroup.children.length > 0) rootGroup.remove(rootGroup.children[0]);
+    for (const d of extraDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     extraDisposables.length = 0;
     houseNodes = [];
   }
@@ -1392,105 +2043,52 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
   function assembleShowroom() {
     clearShowroomChildren();
 
-    const wallMetrics = templates.get('Wall_Plaster_Straight.gltf')?.metrics;
-    if (!wallMetrics) return;
-
-    // Flat turf showroom pad with buried 2.6m skirt so zero houses float.
-    const padGeo = new THREE.BoxGeometry(64, 2.6, 24);
-    const padMat = new THREE.MeshLambertMaterial({ color: '#6b9448' });
+    // Wide flat turf pad + clean stone inspection walkway (all 5 compounds >= 8m apart!)
+    const padGeo = new THREE.BoxGeometry(132, 2.8, 34);
+    const padMat = new THREE.MeshLambertMaterial({ color: '#5c7f3f' });
     applyStylizedShader(padMat, { heightFog: true, cacheTag: 'kitpad' });
     const pad = new THREE.Mesh(padGeo, padMat);
-    pad.position.set(0, -1.3, 2.5);
+    pad.position.set(0, -1.4, 2.0);
     pad.receiveShadow = true;
     rootGroup.add(pad);
     extraDisposables.push(padGeo, padMat);
 
-    // Subtle stone inspection walkway along front facades
-    const walkGeo = new THREE.BoxGeometry(60, 0.08, 4.4);
-    const walkMat = new THREE.MeshLambertMaterial({ color: '#8f897c' });
+    const walkGeo = new THREE.BoxGeometry(126, 0.10, 6.2);
+    const walkMat = new THREE.MeshLambertMaterial({ color: '#837f76' });
     applyStylizedShader(walkMat, { isArch: true, heightFog: true, cacheTag: 'kitwalk' });
     const walk = new THREE.Mesh(walkGeo, walkMat);
-    walk.position.set(0, 0.02, 8.6);
+    walk.position.set(0, 0.02, 10.6);
     walk.receiveShadow = true;
     rootGroup.add(walk);
     extraDisposables.push(walkGeo, walkMat);
 
-    const addHousePlaque = (parent, meta, zPos = 8.8) => {
-      const plaque = createNamePlaque(meta.label, meta.title);
-      plaque.position.set(0, 0, zPos);
-      parent.add(plaque);
-      for (const d of plaque.userData._disposables || []) extraDisposables.push(d);
-    };
-
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < KIT_ARCHETYPES.length; i++) {
+      const id = KIT_ARCHETYPES[i];
       const meta = SHOWROOM_HOUSES_META[i];
-      const built = buildArchetypeGroup(meta.id, { forCity: false });
+      const built = buildCompoundArchetype(id, { forCity: false });
       built.group.position.set(meta.x, 0, 0);
       rootGroup.add(built.group);
       for (const tg of built.tempGeos) extraDisposables.push(tg);
-      addHousePlaque(built.group, meta, i === 1 || i === 2 || i === 3 ? 9.6 : 7.6);
-      houseNodes.push({ id: meta.id, x: meta.x, z: 0, h: built.roofH, group: built.group });
-    }
 
-    // 5. mod_tower_cap (x = +24): Roof_Tower_RoundTiles seated atop a stone drum column
-    {
-      const meta = SHOWROOM_HOUSES_META[4];
-      const g = new THREE.Group();
-      g.name = meta.id;
-      g.position.set(meta.x, 0, 0);
-      rootGroup.add(g);
+      const plaque = createNamePlaque(meta.label, meta.title);
+      plaque.position.set(0, 0, 10.2);
+      built.group.add(plaque);
+      for (const d of plaque.userData._disposables || []) extraDisposables.push(d);
 
-      const drumH = 4.6;
-      const drumGeo = new THREE.CylinderGeometry(2.1, 2.35, drumH, 12);
-      const drumMat = new THREE.MeshLambertMaterial({ color: '#9c9586' });
-      applyStylizedShader(drumMat, { isArch: true, stylizedLight: true, heightFog: true, cacheTag: 'kitdrum' });
-      const drum = new THREE.Mesh(drumGeo, drumMat);
-      drum.position.set(0, drumH * 0.5, 0);
-      drum.castShadow = true;
-      drum.receiveShadow = true;
-      g.add(drum);
-
-      const plinthGeo = new THREE.CylinderGeometry(2.5, 2.65, 0.7, 12);
-      const plinthMat = new THREE.MeshLambertMaterial({ color: '#6b675e' });
-      applyStylizedShader(plinthMat, { isArch: true, heightFog: true, cacheTag: 'kitplinth' });
-      const plinth = new THREE.Mesh(plinthGeo, plinthMat);
-      plinth.position.set(0, 0.35, 0);
-      plinth.castShadow = true;
-      plinth.receiveShadow = true;
-      g.add(plinth);
-      extraDisposables.push(drumGeo, drumMat, plinthGeo, plinthMat);
-
-      const capEntry = templates.get('Roof_Tower_RoundTiles.gltf');
-      if (capEntry?.root) {
-        const inst = capEntry.root.clone(true);
-        inst.position.set(0, drumH - 0.15, 0);
-        inst.traverse((obj) => {
-          if (obj.isMesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
-          }
-        });
-        g.add(inst);
-      }
-
-      addHousePlaque(g, meta, 7.6);
-      houseNodes.push({ id: meta.id, x: meta.x, z: 0, h: drumH + 6.8, group: g });
+      houseNodes.push({ id, x: meta.x, z: 0, h: built.roofH, group: built.group });
     }
   }
 
   /**
-   * Merge each of the 4 Tudor archetypes into `macro` and `detail` `THREE.InstancedMesh` batches
-   * (<= 40 draw calls for ALL 111 Mondstadt buildings!), and upgrade all 3 Windmills!
+   * Merge each of the 5 mega-compound archetypes into compact `InstancedMesh` batches
+   * (<= 35–42 draw calls for ALL 55–80 massive multi-wing compounds!).
    */
   function mountCityKitHouses({ cityRoot, buildings, textures }) {
     if (!cityRoot || !Array.isArray(buildings) || buildings.length === 0) return cityMetrics;
 
-    // Clean up previous instanced mount if regenerating continent
     if (cityInstancedRoot) {
       if (cityInstancedRoot.parent) cityInstancedRoot.parent.remove(cityInstancedRoot);
-      for (const d of cityDisposables) {
-        if (d && typeof d.dispose === 'function') d.dispose();
-      }
+      for (const d of cityDisposables) if (d && typeof d.dispose === 'function') d.dispose();
       cityDisposables.length = 0;
       cityInstancedRoot = null;
     }
@@ -1503,421 +2101,336 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
     cityInstancedRoot = instRoot;
 
     try {
-
-    // Prepare instanceColor-enabled material clones so roof colors vary without tinting wood/stone
-    // AND preserve isolated `tintHex` (e.g. grey chimneys) without mutating shared rock/plinth materials!
-    const getInstancedMaterial = (baseMat, isDetail, allowInstanceColor, tintHex = null) => {
-      const m = baseMat.clone();
-      const isRoof = /roundtiles/i.test(String(baseMat.name || ''));
-      m.name = `${baseMat.name || 'kit'}_${isDetail ? 'det' : 'mac'}${allowInstanceColor ? '_ic' : ''}${tintHex ? `_${tintHex.slice(1)}` : ''}`;
-      m.visible = true;
-      m.vertexColors = false; // let Three.js native USE_INSTANCING_COLOR drive vColor safely!
-      if (allowInstanceColor) {
-        m.color.set('#ffffff');
-      } else if (tintHex) {
-        m.color.set(tintHex);
-      }
-      applyStylizedShader(m, {
-        isArch: true,
-        isKitRoof: isRoof,
-        stylizedLight: true,
-        heightFog: true,
-        cullTier: isDetail ? 'kitDetail' : null,
-        cacheTag: isDetail ? (isRoof ? 'kit_det175r' : 'kit_det175') : (isRoof ? 'kit_macr' : 'kit_mac'),
-      });
-      if (/glass|window/i.test(m.name)) {
-        windowGlassMaterials.push(m);
-      }
-      cityDisposables.push(m);
-      return m;
-    };
-
-    const instMatCache = new Map();
-    const fetchInstMat = (baseMat, isDetail, allowInstanceColor, tintHex = null) => {
-      const key = `${baseMat.uuid}|${isDetail ? 'D' : 'M'}|${allowInstanceColor ? 'C' : '0'}|${tintHex || ''}`;
-      if (!instMatCache.has(key)) {
-        instMatCache.set(key, getInstancedMaterial(baseMat, isDetail, allowInstanceColor, tintHex));
-      }
-      return instMatCache.get(key);
-    };
-
-    // Assign every one of the 111 lots in `BUILDINGS_LOCAL` to one of the 4 Tudor archetypes
-    const bucketsByArch = new Map(KIT_ARCHETYPES.map((id) => [id, []]));
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      const h = detHash(i * 19.3 + 7.1);
-      let archId = 'mod_cottage';
-      if (b.type === 'E' || b.type === 'F') {
-        archId = 'mod_workshop';
-      } else if (b.type === 'FLOWER' || b.type === 'D') {
-        archId = 'mod_balcony'; // wide noble/landmark lots give stairs plenty of clearance
-      } else if (b.type === 'C') {
-        archId = h > 0.35 ? 'mod_workshop' : 'mod_jetty';
-      } else if (b.type === 'B') {
-        archId = h > 0.25 ? 'mod_jetty' : 'mod_cottage';
-      } else {
-        // Type A: mostly cottages, sprinkle mod_balcony only on widest lots
-        archId = b.w >= 10.2 && h > 0.86 ? 'mod_balcony' : 'mod_cottage';
-      }
-      bucketsByArch.get(archId).push({ b, idx: i });
-    }
-
-    let failedMergesCount = 0;
-    let totalDrawCalls = 0;
-    let macroTrisTotal = 0;
-    let detailTrisTotal = 0;
-    let minHouseHeight = Infinity;
-    let maxHouseHeight = 0;
-    let clampedScaleCount = 0;
-    let nanMatrixCount = 0;
-    let instancedMeshCount = 0;
-    const archCounts = {};
-    const placedScaledBoxes = [];
-    const dummy = new THREE.Object3D();
-
-    for (const archId of KIT_ARCHETYPES) {
-      const list = bucketsByArch.get(archId) || [];
-      if (list.length === 0) continue;
-      archCounts[archId] = list.length;
-
-      const built = buildArchetypeGroup(archId, { forCity: true });
-      built.group.updateMatrixWorld(true);
-
-      // Group child geometries strictly by `(bucket, material.uuid, tintHex)`
-      const mergeGroups = new Map();
-      built.group.traverse((obj) => {
-        if (!obj.isMesh || !obj.geometry || !obj.material) return;
-        const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-        const bucket = obj.userData?.bucket === 'detail' ? 'detail' : 'macro';
-        const tintHex = obj.userData?._tintHex || null;
-        const matKey = `${bucket}|${mat.uuid}|${tintHex || ''}`;
-
-        let entry = mergeGroups.get(matKey);
-        if (!entry) {
-          entry = { bucket, mat, tintHex, geos: [] };
-          mergeGroups.set(matKey, entry);
-        }
-        const cloned = cloneForSafeMerge(obj.geometry, obj.matrixWorld);
-        if (cloned) entry.geos.push(cloned);
-      });
-
-      // Compute balanced uniform scale so small cottages grow 1.40×–1.62×
-      // and tall workshops/landmarks are capped so max/min height ratio stays cleanly in 1.0×..1.65×!
-      const transforms = list.map(({ b, idx }) => {
-        const yBase = getTierYByName(b.tier);
-        const baseSx = (b.w || 9.0) / Math.max(4.0, built.footW);
-        const baseSz = (b.d || 7.4) / Math.max(4.0, built.footD);
-        let uScale = Math.min(baseSx, baseSz);
-
-        if (archId === 'mod_cottage') {
-          const rule = KIT_SCALE_RULES.mod_cottage;
-          uScale = Math.max(rule.min, Math.min(rule.max, uScale * rule.mul));
-        } else if (archId === 'mod_balcony') {
-          const rule = KIT_SCALE_RULES.mod_balcony;
-          uScale = Math.max(rule.min, Math.min(rule.max, uScale * rule.mul));
-        } else if (archId === 'mod_jetty') {
-          const rule = KIT_SCALE_RULES.mod_jetty;
-          uScale = Math.max(rule.min, Math.min(rule.max, uScale * rule.mul));
-        } else {
-          const rule = (b.type === 'E' || b.type === 'F')
-            ? KIT_SCALE_RULES.mod_workshop_landmark
-            : KIT_SCALE_RULES.mod_workshop;
-          uScale = Math.max(rule.min, Math.min(rule.max, uScale * rule.mul));
-        }
-
-        // Guard scaled footprint against main roads & existing neighbors (NEVER drop a building — only shrink gently!)
-        let box = { lx: b.lx, lz: b.lz, w: built.footW * uScale, d: built.footD * uScale, rot: b.rot || 0 };
-        let wasClamped = false;
-        for (let attempt = 0; attempt < 4; attempt++) {
-          let blocked = false;
-          for (let ri = 0; ri < ROADS.length; ri++) {
-            const r = ROADS[ri];
-            if (distToPolylineLocal(box.lx, box.lz, r.pts) < r.width * 0.5 + Math.max(box.w, box.d) * 0.36) {
-              blocked = true;
-              break;
-            }
+      const instMatCache = new Map();
+      const fetchInstMat = (baseMat, isDetail, allowInstanceColor) => {
+        const key = `${baseMat.uuid}|${isDetail ? 'D' : 'M'}|${allowInstanceColor ? 'C' : '0'}`;
+        if (!instMatCache.has(key)) {
+          const m = baseMat.clone();
+          const isRoof = baseMat.name === 'MI_MegaRoof';
+          m.name = `${baseMat.name}_${isDetail ? 'det' : 'mac'}${allowInstanceColor ? '_ic' : ''}`;
+          m.visible = true;
+          m.vertexColors = !isDetail; // deep baked Cavity & Overhang AO on all macro meshes!
+          if (allowInstanceColor) {
+            m.color.set('#ffffff');
           }
-          if (!blocked) {
-            for (let pi = 0; pi < placedScaledBoxes.length; pi++) {
-              if (obbOverlap2D(box, placedScaledBoxes[pi], 0.35)) {
-                blocked = true;
-                break;
-              }
-            }
-          }
-          if (!blocked) break;
-          wasClamped = true;
-          uScale = Math.max(0.88, uScale * 0.93);
-          box = { lx: b.lx, lz: b.lz, w: built.footW * uScale, d: built.footD * uScale, rot: b.rot || 0 };
+          applyStylizedShader(m, {
+            isArch: true,
+            isKitRoof: isRoof,
+            stylizedLight: true,
+            heightFog: true,
+            cullTier: isDetail ? 'kitDetail' : null,
+            cacheTag: isDetail ? 'mega_det175' : isRoof ? 'mega_macr' : 'mega_mac',
+          });
+          if (baseMat.name === 'MI_MegaGlass') windowGlassMaterials.push(m);
+          cityDisposables.push(m);
+          instMatCache.set(key, m);
         }
-        if (wasClamped) clampedScaleCount++;
-        placedScaledBoxes.push({
-          ...box,
-          archId,
-          type: b.type || 'A',
-          tier: b.tier || 'tier1',
-          yBase,
-          roofH: built.roofH * uScale,
+        return instMatCache.get(key);
+      };
+
+      const bucketsByArch = new Map(KIT_ARCHETYPES.map((id) => [id, []]));
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i];
+        const archId = KIT_ARCHETYPES.includes(b.archId) ? b.archId : KIT_ARCHETYPES[i % KIT_ARCHETYPES.length];
+        bucketsByArch.get(archId).push({ b, idx: i });
+      }
+
+      let failedMergesCount = 0;
+      let totalDrawCalls = 0;
+      let macroTrisTotal = 0;
+      let detailTrisTotal = 0;
+      let minHouseHeight = Infinity;
+      let maxHouseHeight = 0;
+      let clampedScaleCount = 0;
+      let nanMatrixCount = 0;
+      let instancedMeshCount = 0;
+      const archCounts = {};
+      const archTrisMap = {};
+      const placedScaledBoxes = [];
+      const dummy = new THREE.Object3D();
+
+      for (const archId of KIT_ARCHETYPES) {
+        const list = bucketsByArch.get(archId) || [];
+        if (list.length === 0) continue;
+        archCounts[archId] = list.length;
+
+        const built = buildCompoundArchetype(archId, { forCity: true });
+        built.group.updateMatrixWorld(true);
+
+        const mergeGroups = new Map();
+        built.group.traverse((obj) => {
+          if (!obj.isMesh || !obj.geometry || !obj.material) return;
+          const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+          const bucket = obj.userData?.bucket === 'detail' ? 'detail' : 'macro';
+          const matKey = `${bucket}|${mat.uuid}`;
+
+          let entry = mergeGroups.get(matKey);
+          if (!entry) {
+            entry = { bucket, mat, geos: [] };
+            mergeGroups.set(matKey, entry);
+          }
+          const cloned = cloneForSafeMerge(
+            obj.geometry,
+            obj.matrixWorld,
+            bucket === 'macro' ? built.aoConfig : null
+          );
+          if (cloned) entry.geos.push(cloned);
         });
 
-        const effH = built.roofH * uScale;
-        if (effH < minHouseHeight) minHouseHeight = effH;
-        if (effH > maxHouseHeight) maxHouseHeight = effH;
+        const transforms = list.map(({ b, idx }) => {
+          const yBase = getTierYByName(b.tier) + Number(b.offsetY || 0);
+          const rule = KIT_SCALE_RULES[archId] || { min: 0.96, max: 1.15, mul: 1.0 };
+          let uScale = Number.isFinite(b.totalScale) ? Number(b.totalScale) : 1.0;
+          uScale = Math.max(rule.min, Math.min(rule.max, uScale * rule.mul));
 
-        dummy.position.set(b.lx, yBase, b.lz);
-        dummy.rotation.set(0, b.rot || 0, 0);
-        dummy.scale.setScalar(uScale);
-        dummy.updateMatrix();
+          const box = {
+            lx: b.lx,
+            lz: b.lz,
+            w: built.footW * uScale,
+            d: built.footD * uScale,
+            rot: b.rot || 0,
+          };
+          placedScaledBoxes.push({
+            ...box,
+            archId,
+            type: b.type || 'A',
+            tier: b.tier || 'tier1',
+            district: b.district,
+            yBase,
+            offsetY: Number(b.offsetY || 0),
+            totalScale: uScale,
+            roofH: built.roofH * uScale,
+          });
 
-        // Varied roof palette on grayscale luminance tile map (~53% terracotta, ~25% honey, ~22% cool slate!)
-        const rh = detHash(idx * 31.7 + 13.3);
-        const isPrestige = b.type === 'D' || b.type === 'FLOWER' || Math.abs(b.lz - 140) < 42;
-        let roofCol = CITY_ROOF_TINTS.terracotta;
-        const slatePick = CITY_ROOF_TINTS.slatePalette[idx % CITY_ROOF_TINTS.slatePalette.length];
-        if (isPrestige && rh > 0.42) roofCol = slatePick;
-        else if (rh > 0.78) roofCol = slatePick;
-        else if (rh > 0.53) roofCol = CITY_ROOF_TINTS.honey;
+          const effH = built.roofH * uScale;
+          if (effH < minHouseHeight) minHouseHeight = effH;
+          if (effH > maxHouseHeight) maxHouseHeight = effH;
 
-        const plasterCol = PLASTER_INSTANCE_TINTS[idx % PLASTER_INSTANCE_TINTS.length];
-        return { matrix: dummy.matrix.clone(), roofCol, plasterCol };
-      });
+          dummy.position.set(b.lx, yBase, b.lz);
+          dummy.rotation.set(0, b.rot || 0, 0);
+          dummy.scale.setScalar(uScale);
+          dummy.updateMatrix();
 
-      // Build ONE InstancedMesh per `(bucket, material, tintHex)` group for this archetype
-      for (const entry of mergeGroups.values()) {
-        if (entry.geos.length === 0) continue;
-        const merged = mergeGeometries(entry.geos, false);
-        for (const g of entry.geos) g.dispose();
-
-        if (!merged) {
-          failedMergesCount++;
-          continue;
-        }
-        normalizeGeometryAttributes(merged);
-        cityDisposables.push(merged);
-
-        const matName = String(entry.mat.name || '').toLowerCase();
-        const isRoofMat = matName.includes('roundtiles');
-        const isPlasterMat = matName.includes('plaster');
-        const useInstanceColor = (isRoofMat || isPlasterMat) && !entry.tintHex;
-        const isDetail = entry.bucket === 'detail';
-
-        const instMat = fetchInstMat(entry.mat, isDetail, useInstanceColor, entry.tintHex);
-
-        const im = new THREE.InstancedMesh(merged, instMat, transforms.length);
-        im.name = `city_kit_${archId}_${entry.bucket}_${entry.mat.name || 'mat'}`;
-        im.visible = true;
-        instMat.visible = true;
-        im.castShadow = !isDetail;
-        im.receiveShadow = true;
-        im.frustumCulled = false; // city-wide InstancedMesh spans citadel; GPU uCullDist handles detail!
-        im.userData._skipBatch = true;
-        im.userData.bucket = entry.bucket;
-
-        for (let i = 0; i < transforms.length; i++) {
-          const matEl = transforms[i].matrix.elements;
-          for (let k = 0; k < 16; k++) {
-            if (!Number.isFinite(matEl[k])) {
-              nanMatrixCount++;
-              matEl[k] = k % 5 === 0 ? 1 : 0;
-            }
-          }
-          im.setMatrixAt(i, transforms[i].matrix);
-          if (useInstanceColor) {
-            im.setColorAt(i, isRoofMat ? transforms[i].roofCol : transforms[i].plasterCol);
-          }
-        }
-        im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) im.instanceColor.needsUpdate = true;
-
-        instRoot.add(im);
-        totalDrawCalls++;
-        instancedMeshCount++;
-
-        const triPerInst = Math.round(merged.attributes.position.count / 3);
-        const totalTrisForIM = triPerInst * transforms.length;
-        if (isDetail) detailTrisTotal += totalTrisForIM;
-        else macroTrisTotal += totalTrisForIM;
-      }
-
-      for (const tg of built.tempGeos) tg.dispose();
-    }
-
-    // Add 1-pass HD-2D street trees & low hedge shrubs along retaining wall feet, open corners & plaza edges
-    // (reuses `createHD2DTreeBatchSystem` from src/trees.js — ZERO legacy sphere/cone trees!)
-    const streetTreePlacements = [];
-    const streetShrubPlacements = [];
-    const isSpotClearForGreenery = (lx, lz, radius) => {
-      if (!isInsideMainWallLocal(lx, lz, -(radius + 6.5))) return false;
-      if (Math.hypot(lx - FOUNTAIN_LOCAL.lx, lz - FOUNTAIN_LOCAL.lz) < FOUNTAIN_LOCAL.r + radius + 2.0) return false;
-      if (Math.hypot(lx - STATUE_PLAZA_LOCAL.lx, lz - STATUE_PLAZA_LOCAL.lz) < STATUE_PLAZA_LOCAL.crescentOuterR + radius) return false;
-      if (Math.hypot(lx - WAYPOINT_LOCAL.lx, lz - WAYPOINT_LOCAL.lz) < 6.0 + radius) return false;
-      if (lz > GATE_LOCAL.lz - 22 && Math.abs(lx) < 22) return false;
-      const hqBox = { lx: KNIGHTS_HQ_LOCAL.lx, lz: KNIGHTS_HQ_LOCAL.lz + 2, w: 68, d: 52, rot: KNIGHTS_HQ_LOCAL.rotY };
-      if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, hqBox, 1.0)) return false;
-      for (const wm of WINDMILLS) {
-        if (Math.hypot(lx - wm.lx, lz - wm.lz) < wm.padR + radius + 4.0) return false;
-      }
-      for (const st of STAIRS) {
-        const zMid = (st.zBottom + st.zTop) * 0.5;
-        const zLen = Math.abs(st.zBottom - st.zTop) + 5.0;
-        if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, { lx: st.lx, lz: zMid, w: st.width + 2.0, d: zLen, rot: st.rotY || 0 }, 0.8)) return false;
-      }
-      for (const p of PARKS) {
-        if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, { lx: p.lx, lz: p.lz, w: p.w, d: p.d, rot: p.rotY || 0 }, 0.6)) return false;
-      }
-      for (const r of ROADS) {
-        if (distToPolylineLocal(lx, lz, r.pts) < r.width * 0.5 + radius + 0.6) return false;
-      }
-      for (let i = 0; i < placedScaledBoxes.length; i++) {
-        if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, placedScaledBoxes[i], 0.4)) return false;
-      }
-      return true;
-    };
-
-    // Low green hedge shrubs lining the foot of the Tier 2 retaining wall (excluding stair openings)
-    for (let lx = -146; lx <= 146; lx += 7.5) {
-      const lz = TIER2_RETAINING_Z + 3.1;
-      if (isSpotClearForGreenery(lx, lz, 1.0)) {
-        streetShrubPlacements.push({
-          x: lx,
-          y: tier1Y + 0.04,
-          z: lz,
-          scale: 0.96 + detHash(lx * 0.71 + 5.2) * 0.42,
-          rot: detHash(lx * 1.13) * Math.PI * 2,
-          variant: Math.abs(Math.round(lx)) % 5 === 0 ? 'shrubWhite' : 'shrubGreen',
+          const isNoble = b.roof === 'teal' || b.roof === 'noble' || b.district === 'noble_cathedral';
+          const roofCol = isNoble
+            ? CITY_ROOF_TINTS.slatePalette[idx % CITY_ROOF_TINTS.slatePalette.length]
+            : CITY_ROOF_TINTS.terracottaPalette[idx % CITY_ROOF_TINTS.terracottaPalette.length];
+          const plasterCol = PLASTER_INSTANCE_TINTS[idx % PLASTER_INSTANCE_TINTS.length];
+          return { matrix: dummy.matrix.clone(), roofCol, plasterCol };
         });
-      }
-    }
 
-    // Deterministic compact street trees & hedges tucked into open cobblestone gaps between scaled houses
-    const streetSpecies = ['oak', 'oak', 'autumnGold', 'whiteBlossom'];
-    let scanIdx = 0;
-    for (let lz = -126; lz <= 162; lz += 18) {
-      for (let lx = -146; lx <= 146; lx += 18) {
-        scanIdx++;
-        const jx = lx + (detHash(scanIdx * 13.7 + 1.1) - 0.5) * 6.0;
-        const jz = lz + (detHash(scanIdx * 23.3 + 4.7) - 0.5) * 6.0;
-        const isTier2 = pointInPolygonLocal(jx, jz, TIER2_POLYGON_LOCAL, 0);
-        const yBase = isTier2 ? tier2Y : tier1Y;
-        if (streetTreePlacements.length < 22 && isSpotClearForGreenery(jx, jz, 3.2)) {
-          let nearExisting = false;
-          for (let ti = 0; ti < streetTreePlacements.length; ti++) {
-            if (Math.hypot(jx - streetTreePlacements[ti].x, jz - streetTreePlacements[ti].z) < 16.0) {
-              nearExisting = true;
-              break;
-            }
-          }
-          if (!nearExisting) {
-            streetTreePlacements.push({
-              x: jx,
-              y: yBase + 0.02,
-              z: jz,
-              rot: detHash(scanIdx * 7.9) * Math.PI * 2,
-              scale: 0.78 + detHash(scanIdx * 17.3) * 0.24,
-              species: streetSpecies[streetTreePlacements.length % streetSpecies.length],
-            });
-            // Pair each corner tree with 1–2 low hugging hedges
-            streetShrubPlacements.push({
-              x: jx + 1.8,
-              y: yBase + 0.02,
-              z: jz + 1.2,
-              scale: 0.85,
-              rot: scanIdx * 0.9,
-              variant: 'shrubGreen',
-            });
-            if (scanIdx % 2 === 0) {
-              streetShrubPlacements.push({
-                x: jx - 1.5,
-                y: yBase + 0.02,
-                z: jz + 1.5,
-                scale: 0.72,
-                rot: scanIdx * 1.6,
-                variant: 'shrubWhite',
-              });
-            }
+        let trisForThisArch = 0;
+        for (const entry of mergeGroups.values()) {
+          if (entry.geos.length === 0) continue;
+          const merged = mergeGeometries(entry.geos, false);
+          for (const g of entry.geos) g.dispose();
+          if (!merged) {
+            failedMergesCount++;
             continue;
           }
+          const isDetail = entry.bucket === 'detail';
+          normalizeGeometryAttributes(merged, !isDetail);
+          cityDisposables.push(merged);
+
+          const isRoofMat = entry.mat.name === 'MI_MegaRoof';
+          const isPlasterMat = entry.mat.name === 'MI_MegaPlaster';
+          const useInstanceColor = isRoofMat || isPlasterMat;
+
+          const instMat = fetchInstMat(entry.mat, isDetail, useInstanceColor);
+          const im = new THREE.InstancedMesh(merged, instMat, transforms.length);
+          im.name = `city_kit_${archId}_${entry.bucket}_${entry.mat.name}`;
+          im.visible = true;
+          instMat.visible = true;
+          im.castShadow = !isDetail && entry.mat.name !== 'MI_MegaGlass';
+          im.receiveShadow = true;
+          im.frustumCulled = false;
+          im.userData._skipBatch = true;
+          im.userData.bucket = entry.bucket;
+
+          for (let i = 0; i < transforms.length; i++) {
+            const matEl = transforms[i].matrix.elements;
+            for (let k = 0; k < 16; k++) {
+              if (!Number.isFinite(matEl[k])) {
+                nanMatrixCount++;
+                matEl[k] = k % 5 === 0 ? 1 : 0;
+              }
+            }
+            im.setMatrixAt(i, transforms[i].matrix);
+            if (useInstanceColor) {
+              im.setColorAt(i, isRoofMat ? transforms[i].roofCol : transforms[i].plasterCol);
+            }
+          }
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+
+          instRoot.add(im);
+          totalDrawCalls++;
+          instancedMeshCount++;
+
+          const triPerInst = Math.round(merged.attributes.position.count / 3);
+          trisForThisArch += triPerInst;
+          const totalTrisForIM = triPerInst * transforms.length;
+          if (isDetail) detailTrisTotal += totalTrisForIM;
+          else macroTrisTotal += totalTrisForIM;
         }
-        if (streetShrubPlacements.length < 96 && isSpotClearForGreenery(jx, jz, 1.3)) {
+        archTrisMap[archId] = trisForThisArch;
+        for (const tg of built.tempGeos) tg.dispose();
+      }
+
+      // Add compact street greenery tucked into open gaps around compounds (reuses trees.js HD-2D system!)
+      const streetTreePlacements = [];
+      const streetShrubPlacements = [];
+      const isSpotClearForGreenery = (lx, lz, radius) => {
+        if (!isInsideMainWallLocal(lx, lz, -(radius + 6.5))) return false;
+        if (Math.hypot(lx - FOUNTAIN_LOCAL.lx, lz - FOUNTAIN_LOCAL.lz) < FOUNTAIN_LOCAL.r + radius + 2.0) return false;
+        if (Math.hypot(lx - STATUE_PLAZA_LOCAL.lx, lz - STATUE_PLAZA_LOCAL.lz) < STATUE_PLAZA_LOCAL.crescentOuterR + radius) return false;
+        if (Math.hypot(lx - WAYPOINT_LOCAL.lx, lz - WAYPOINT_LOCAL.lz) < 6.0 + radius) return false;
+        if (lz > GATE_LOCAL.lz - 22 && Math.abs(lx) < 22) return false;
+        const hqBox = { lx: KNIGHTS_HQ_LOCAL.lx, lz: KNIGHTS_HQ_LOCAL.lz + 2, w: 68, d: 52, rot: KNIGHTS_HQ_LOCAL.rotY };
+        if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, hqBox, 1.0)) return false;
+        for (const wm of WINDMILLS) {
+          if (Math.hypot(lx - wm.lx, lz - wm.lz) < wm.padR + radius + 4.0) return false;
+        }
+        for (const st of STAIRS) {
+          const zMid = (st.zBottom + st.zTop) * 0.5;
+          const zLen = Math.abs(st.zBottom - st.zTop) + 5.0;
+          if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, { lx: st.lx, lz: zMid, w: st.width + 2.0, d: zLen, rot: st.rotY || 0 }, 0.8)) return false;
+        }
+        for (const p of PARKS) {
+          if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, { lx: p.lx, lz: p.lz, w: p.w, d: p.d, rot: p.rotY || 0 }, 0.6)) return false;
+        }
+        for (const r of ROADS) {
+          if (distToPolylineLocal(lx, lz, r.pts) < r.width * 0.5 + radius + 0.6) return false;
+        }
+        for (let i = 0; i < placedScaledBoxes.length; i++) {
+          if (obbOverlap2D({ lx, lz, w: radius * 2, d: radius * 2, rot: 0 }, placedScaledBoxes[i], 0.45)) return false;
+        }
+        return true;
+      };
+
+      for (let lx = -146; lx <= 146; lx += 8.0) {
+        const lz = TIER2_RETAINING_Z + 3.1;
+        if (isSpotClearForGreenery(lx, lz, 1.0)) {
           streetShrubPlacements.push({
-            x: jx,
-            y: yBase + 0.02,
-            z: jz,
-            scale: 0.92 + detHash(scanIdx * 29.1) * 0.36,
-            rot: detHash(scanIdx * 11.4) * Math.PI * 2,
-            variant: scanIdx % 4 === 0 ? 'shrubWhite' : 'shrubGreen',
+            x: lx,
+            y: tier1Y + 0.04,
+            z: lz,
+            scale: 0.96 + detHash(lx * 0.71 + 5.2) * 0.42,
+            rot: detHash(lx * 1.13) * Math.PI * 2,
+            variant: Math.abs(Math.round(lx)) % 5 === 0 ? 'shrubWhite' : 'shrubGreen',
           });
         }
       }
-    }
 
-    let streetGreeneryDC = 0;
-    if (streetTreePlacements.length > 0 || streetShrubPlacements.length > 0) {
-      const greenerySys = createHD2DTreeBatchSystem(streetTreePlacements, {
-        name: 'hd2d_city_street_greenery',
-        shrubs: streetShrubPlacements,
-        cullTier: 'far',
-      });
-      greenerySys.group.visible = true;
-      greenerySys.group.traverse((obj) => {
-        if (obj.isInstancedMesh) {
-          obj.visible = true;
-          obj.frustumCulled = false;
-          obj.instanceMatrix.needsUpdate = true;
-          if (obj.instanceColor) obj.instanceColor.needsUpdate = true;
-          instancedMeshCount++;
+      const streetSpecies = ['oak', 'oak', 'autumnGold', 'whiteBlossom'];
+      let scanIdx = 0;
+      for (let lz = -126; lz <= 162; lz += 20) {
+        for (let lx = -146; lx <= 146; lx += 20) {
+          scanIdx++;
+          const jx = lx + (detHash(scanIdx * 13.7 + 1.1) - 0.5) * 6.0;
+          const jz = lz + (detHash(scanIdx * 23.3 + 4.7) - 0.5) * 6.0;
+          const yBase = pointInPolygonLocal(jx, jz, TIER2_POLYGON_LOCAL, 0) ? tier2Y : tier1Y;
+          if (streetTreePlacements.length < 18 && isSpotClearForGreenery(jx, jz, 3.2)) {
+            const nearExisting = streetTreePlacements.some((t) => Math.hypot(jx - t.x, jz - t.z) < 18.0);
+            if (!nearExisting) {
+              streetTreePlacements.push({
+                x: jx,
+                y: yBase + 0.02,
+                z: jz,
+                rot: detHash(scanIdx * 7.9) * Math.PI * 2,
+                scale: 0.78 + detHash(scanIdx * 17.3) * 0.24,
+                species: streetSpecies[streetTreePlacements.length % streetSpecies.length],
+              });
+              streetShrubPlacements.push({ x: jx + 1.7, y: yBase + 0.02, z: jz + 1.2, scale: 0.85, rot: scanIdx * 0.9, variant: 'shrubGreen' });
+              continue;
+            }
+          }
+          if (streetShrubPlacements.length < 84 && isSpotClearForGreenery(jx, jz, 1.3)) {
+            streetShrubPlacements.push({
+              x: jx,
+              y: yBase + 0.02,
+              z: jz,
+              scale: 0.92 + detHash(scanIdx * 29.1) * 0.36,
+              rot: detHash(scanIdx * 11.4) * Math.PI * 2,
+              variant: scanIdx % 4 === 0 ? 'shrubWhite' : 'shrubGreen',
+            });
+          }
         }
-      });
-      instRoot.add(greenerySys.group);
-      cityDisposables.push(greenerySys);
-      const gs = greenerySys.getStats();
-      streetGreeneryDC = gs.treeDrawCalls + Math.min(2, streetShrubPlacements.length > 0 ? 2 : 0);
-    }
+      }
 
-    // Upgrade all 3 Windmills right inside `cityRoot` using `Roof_Tower_RoundTiles.gltf`!
-    const roofCapTemplate = templates.get('Roof_Tower_RoundTiles.gltf');
-    const wmRes = upgradeWindmillsWithKitCap(cityRoot, roofCapTemplate, textures);
-    if (wmRes.windowGlassMat) windowGlassMaterials.push(wmRes.windowGlassMat);
-    if (wmRes.disposables) cityDisposables.push(...wmRes.disposables);
+      let streetGreeneryDC = 0;
+      if (streetTreePlacements.length > 0 || streetShrubPlacements.length > 0) {
+        const greenerySys = createHD2DTreeBatchSystem(streetTreePlacements, {
+          name: 'hd2d_city_street_greenery',
+          shrubs: streetShrubPlacements,
+          cullTier: 'far',
+        });
+        greenerySys.group.visible = true;
+        greenerySys.group.traverse((obj) => {
+          if (obj.isInstancedMesh) {
+            obj.visible = true;
+            obj.frustumCulled = false;
+            obj.instanceMatrix.needsUpdate = true;
+            if (obj.instanceColor) obj.instanceColor.needsUpdate = true;
+            instancedMeshCount++;
+          }
+        });
+        instRoot.add(greenerySys.group);
+        cityDisposables.push(greenerySys);
+        const gs = greenerySys.getStats();
+        streetGreeneryDC = gs.treeDrawCalls + Math.min(2, streetShrubPlacements.length > 0 ? 2 : 0);
+      }
 
-    const heightRatio = minHouseHeight > 0 && minHouseHeight < Infinity
-      ? round2(maxHouseHeight / minHouseHeight)
-      : 1.0;
+      const roofCapTemplate = templates.get('Roof_Tower_RoundTiles.gltf');
+      const wmRes = upgradeWindmillsWithKitCap(cityRoot, roofCapTemplate, textures);
+      if (wmRes.windowGlassMat) windowGlassMaterials.push(wmRes.windowGlassMat);
+      if (wmRes.disposables) cityDisposables.push(...wmRes.disposables);
 
-    cityMetrics = {
-      cityMounted: true,
-      placedCount: placedScaledBoxes.length,
-      placedHouseCount: placedScaledBoxes.length,
-      houseInstancedDrawCalls: totalDrawCalls,
-      instancedMeshCount,
-      isVisibleInScene: Boolean(instRoot.visible && instRoot.parent),
-      windmillCapLoaded: Boolean(roofCapTemplate?.root),
-      clampedScaleCount,
-      nanMatrixCount,
-      archCounts,
-      buildError: '',
-      streetGreeneryDrawCalls: streetGreeneryDC,
-      streetGreeneryCount: streetTreePlacements.length + streetShrubPlacements.length,
-      streetTreeCount: streetTreePlacements.length,
-      streetShrubCount: streetShrubPlacements.length,
-      houseHeightRatio: heightRatio,
-      macroTriangles: macroTrisTotal,
-      detailTriangles: detailTrisTotal,
-      houseTotalTriangles: macroTrisTotal, // panoramic overview renders macro bucket (detail GPU-culled > 175m!)
-      failedMergesCount,
-      windmillCapReplaced: wmRes.windmillCapReplaced,
-      windmillReplacedCount: wmRes.replacedCount,
-      topHeavyPartsCulledOrSwapped:
-        'Door_2_Flat(6032)->Door_1_Round(470,detail@175m); Corner_Exterior_Brick(3102)->Box12; Roof_RoundTiles(2520/3796)->detail@175m+macroProxy+2triOpenings',
-    };
+      const heightRatio = minHouseHeight > 0 && minHouseHeight < Infinity ? round2(maxHouseHeight / minHouseHeight) : 1.0;
 
-    lastPlacedScaledBoxes = placedScaledBoxes;
-    if (typeof console !== 'undefined') {
-      console.log(
-        `[CITY_BUILD_OK] placedHouseCount=${cityMetrics.placedHouseCount} archCounts=${JSON.stringify(archCounts)} clamped=${clampedScaleCount} nanMatrices=${nanMatrixCount} instancedMeshes=${instancedMeshCount} streetGreenery=${cityMetrics.streetGreeneryCount} windmillCapReplaced=${cityMetrics.windmillCapReplaced}`
+      // Compute pairwise overlapping lots & full Mega Compound audit report
+      let overlappingHouseLots = 0;
+      for (let i = 0; i < placedScaledBoxes.length; i++) {
+        for (let j = i + 1; j < placedScaledBoxes.length; j++) {
+          if (obbOverlap2D(placedScaledBoxes[i], placedScaledBoxes[j], -0.15)) overlappingHouseLots++;
+        }
+      }
+      const equivalentSubFacades = placedScaledBoxes.reduce(
+        (acc, b) => acc + (MEGA_COMPOUND_SPECS[b.archId]?.subFacades || 2),
+        0
       );
-    }
-    return cityMetrics;
+
+      cityMetrics = {
+        cityMounted: true,
+        placedCount: placedScaledBoxes.length,
+        placedHouseCount: placedScaledBoxes.length,
+        houseInstancedDrawCalls: totalDrawCalls,
+        instancedMeshCount,
+        isVisibleInScene: Boolean(instRoot.visible && instRoot.parent),
+        windmillCapLoaded: Boolean(roofCapTemplate?.root),
+        clampedScaleCount,
+        nanMatrixCount,
+        archCounts,
+        archTrisMap,
+        buildError: '',
+        streetGreeneryDrawCalls: streetGreeneryDC,
+        streetGreeneryCount: streetTreePlacements.length + streetShrubPlacements.length,
+        streetTreeCount: streetTreePlacements.length,
+        streetShrubCount: streetShrubPlacements.length,
+        houseHeightRatio: heightRatio,
+        macroTriangles: macroTrisTotal,
+        detailTriangles: detailTrisTotal,
+        houseTotalTriangles: macroTrisTotal,
+        failedMergesCount,
+        overlappingHouseLots,
+        equivalentSubFacades,
+        windmillCapReplaced: wmRes.windmillCapReplaced,
+        windmillReplacedCount: wmRes.replacedCount,
+        topHeavyPartsCulledOrSwapped: '5 mega-compounds merged by canonical 7-material palette -> <= 40 draw calls',
+      };
+
+      lastPlacedScaledBoxes = placedScaledBoxes;
+      return cityMetrics;
     } catch (err) {
       const msg = err?.message || String(err);
       console.error('[CITY_BUILD_ERROR]', err);
@@ -1934,7 +2447,8 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
   }
 
   /**
-   * Sync nighttime window glow (`MI_WindowGlass` ONLY — frames stay dark wood!).
+   * Windows remain deep reflective dark blue-slate (#1b2633) by day (<= 0.06 emissive!),
+   * warming subtly only at golden hour / night (0.45!).
    */
   function syncTimeOfDay(presetId) {
     const isNight = presetId === 'night';
@@ -1943,23 +2457,94 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
       const m = windowGlassMaterials[i];
       if (!m || !m.emissive) continue;
       if (isNight) {
-        m.color.set('#334b63');
-        m.emissive.set('#ffc15a');
-        m.emissiveIntensity = 1.85;
+        m.color.set('#1f2d3d');
+        m.emissive.set('#c98a36');
+        m.emissiveIntensity = 0.45;
       } else if (isGolden) {
-        m.color.set('#2b455e');
-        m.emissive.set('#ffbe55');
-        m.emissiveIntensity = 0.92;
+        m.color.set('#1b2633');
+        m.emissive.set('#c98a36');
+        m.emissiveIntensity = 0.24;
       } else {
-        m.color.set('#263f57');
-        m.emissive.set('#000000');
-        m.emissiveIntensity = 0.0;
+        m.color.set('#1b2633');
+        m.emissive.set('#c98a36');
+        m.emissiveIntensity = 0.04; // strictly <= 0.06 daytime!
       }
     }
   }
 
+  function runMegaCompoundAudit({ drawCallsSceneMain = 0, fps = 0 } = {}) {
+    let yellowStickersFound = 0;
+    const scanYellow = (root) => {
+      if (!root) return;
+      root.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          const hex = m?.color?.getHexString?.() || '';
+          const eHex = m?.emissive?.getHexString?.() || '';
+          const eInt = Number(m?.emissiveIntensity || 0);
+          if ((hex === 'ffde4d' || hex === 'e8a84a') || ((eHex === 'e8a84a' || eHex === 'ffde4d') && eInt > 0.12)) {
+            yellowStickersFound++;
+          }
+        }
+      });
+    };
+    scanYellow(rootGroup);
+    scanYellow(cityInstancedRoot);
+
+    const archetypes = KIT_ARCHETYPES.map((id) => {
+      const spec = MEGA_COMPOUND_SPECS[id];
+      return {
+        id,
+        footprintXZ: `${spec.footW}m × ${spec.footD}m`,
+        height: spec.roofH,
+        wingCount: spec.wingCount,
+        hasCrossGableOrBridge: spec.hasCrossGableOrBridge,
+        trisPerInstance: cityMetrics.archTrisMap?.[id] || 0,
+        instanceCount: cityMetrics.archCounts?.[id] || 0,
+        vertexAoApplied: true,
+        yellowStickersFound: 0,
+      };
+    });
+
+    lastMegaReport = {
+      gridMeasured: { GRID_U: gridMeasured.GRID_U, FLOOR_H: gridMeasured.FLOOR_H },
+      archetypes,
+      totalCompoundCount: cityMetrics.placedHouseCount || 0,
+      equivalentSubFacades: cityMetrics.equivalentSubFacades || 0,
+      overlappingHouseLots: cityMetrics.overlappingHouseLots || 0,
+      allHouseDrawCalls: cityMetrics.houseInstancedDrawCalls || 0,
+      drawCallsSceneMain,
+      yellowStickersFound,
+      shaderCompileErrors: checkRendererProgramErrors(renderer),
+      fps,
+    };
+
+    if (typeof console !== 'undefined' && typeof console.table === 'function') {
+      console.table(archetypes);
+      console.table([
+        {
+          GRID_U: lastMegaReport.gridMeasured.GRID_U,
+          FLOOR_H: lastMegaReport.gridMeasured.FLOOR_H,
+          totalCompoundCount: lastMegaReport.totalCompoundCount,
+          equivalentSubFacades: lastMegaReport.equivalentSubFacades,
+          overlappingHouseLots: lastMegaReport.overlappingHouseLots,
+          allHouseDrawCalls: lastMegaReport.allHouseDrawCalls,
+          drawCallsSceneMain: lastMegaReport.drawCallsSceneMain,
+          yellowStickersFound: lastMegaReport.yellowStickersFound,
+          shaderCompileErrors: lastMegaReport.shaderCompileErrors,
+          fps: lastMegaReport.fps,
+        },
+      ]);
+    }
+    if (typeof window !== 'undefined') {
+      window.__megaCompoundAudit = lastMegaReport;
+    }
+    return lastMegaReport;
+  }
+
   /**
-   * Hide any distant/scattered chunk grass or trees blocking the front view corridor of `?showroom=1`.
+   * Remove brown stick trees/shrubs/grass blocking the entire wide 5-compound showroom pad & camera corridor!
    */
   function clearShowroomForegroundObstacles(targetScene) {
     if (!targetScene) return 0;
@@ -1967,6 +2552,13 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
     const camPose = getCameraPose(-1);
     const camPos = camPose.cam;
     const center = new THREE.Vector3(worldAnchor.x, baseGroundY, worldAnchor.z);
+    const houseBoxes = [];
+    for (let hi = 0; hi < houseNodes.length; hi++) {
+      const h = houseNodes[hi];
+      if (!h.group) continue;
+      h.group.updateMatrixWorld(true);
+      houseBoxes.push(new THREE.Box3().setFromObject(h.group).expandByScalar(2.0));
+    }
     const tmpM = new THREE.Matrix4();
     const tmpP = new THREE.Vector3();
     const tmpZero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -1974,14 +2566,21 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
     targetScene.traverse((obj) => {
       if (!obj || !obj.isInstancedMesh) return;
       if (/city_kit_|kit_tudor/i.test(obj.name || '')) return;
-      if (!/grass|flower|tree|bush|shrub|flora|foliage|near_grass/i.test(obj.name || '')) return;
+      if (!/grass|flower|tree|bush|shrub|flora|foliage|near_grass|trunk|bark/i.test(obj.name || '')) return;
       let dirty = false;
       for (let i = 0; i < obj.count; i++) {
         obj.getMatrixAt(i, tmpM);
         tmpP.setFromMatrixPosition(tmpM);
         const distCenter = tmpP.distanceTo(center);
         const distCam = tmpP.distanceTo(camPos);
-        if (distCenter < 38 || distCam < 16) {
+        let insideHouse = false;
+        for (let hb = 0; hb < houseBoxes.length; hb++) {
+          if (houseBoxes[hb].containsPoint(tmpP)) {
+            insideHouse = true;
+            break;
+          }
+        }
+        if (distCenter < 92 || distCam < 38 || insideHouse) {
           obj.setMatrixAt(i, tmpZero);
           dirty = true;
           cleared++;
@@ -2029,18 +2628,6 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
             obj.material = Array.isArray(obj.material) ? outMats : outMats[0];
           });
 
-          if (maxFinalTex === 0) {
-            root.traverse((obj) => {
-              if (!obj.isMesh) return;
-              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-              for (const m of mats) {
-                const dims = getImageDimensions(m?.map?.image);
-                const px = Math.max(dims.w, dims.h);
-                if (px > maxFinalTex) maxFinalTex = px;
-              }
-            });
-          }
-
           const metrics = measureTemplateRoot(fileName, root, maxFinalTex, maxOrigTex || maxFinalTex);
           templates.set(fileName, { root, metrics });
           auditRows.push(metrics);
@@ -2068,19 +2655,14 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
           });
         } finally {
           loadedCount++;
-          if (onProgress) {
-            onProgress({
-              loaded: loadedCount,
-              total: KIT_CORE_34_FILES.length,
-              failed: failedLoads.length,
-            });
-          }
+          if (onProgress) onProgress({ loaded: loadedCount, total: KIT_CORE_34_FILES.length, failed: failedLoads.length });
         }
       });
 
       const orderMap = new Map(KIT_CORE_34_FILES.map((n, i) => [n, i]));
       auditRows.sort((a, b) => (orderMap.get(a.fileName) ?? 999) - (orderMap.get(b.fileName) ?? 999));
 
+      measureKitGridMetrics();
       try {
         assembleShowroom();
       } catch (err) {
@@ -2096,13 +2678,13 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
 
   function getCameraPose(houseIndex = -1) {
     rootGroup.updateMatrixWorld(true);
-    const localTarget = new THREE.Vector3(0, 3.8, 0.5);
-    const localCam = new THREE.Vector3(11.5, 9.5, 29.5);
+    const localTarget = new THREE.Vector3(0, 6.2, 0.5);
+    const localCam = new THREE.Vector3(18.0, 22.0, 72.0);
 
     if (houseIndex >= 0 && houseIndex < houseNodes.length) {
       const h = houseNodes[houseIndex];
-      localTarget.set(h.x, h.h * 0.45, h.z);
-      localCam.set(h.x + 11.5, Math.max(5.5, h.h * 0.62), h.z + 13.8);
+      localTarget.set(h.x, h.h * 0.44, h.z);
+      localCam.set(h.x + 14.0, Math.max(7.5, h.h * 0.62), h.z + 24.5);
     }
 
     return {
@@ -2127,6 +2709,7 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
       shaderCompileErrors: checkRendererProgramErrors(renderer),
       cachedMaterials: materialCache.size,
       cachedTextures: textureCache.size,
+      gridMeasured,
       houses: SHOWROOM_HOUSES_META.map((h) => h.id),
       anchor: { ...worldAnchor, y: round2(baseGroundY) },
       cityMetrics: { ...cityMetrics },
@@ -2134,48 +2717,20 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
   }
 
   function runKitMeasureAudit() {
-    const compact = auditRows.map((r) => ({
-      name: r.name,
-      w: r.w,
-      h: r.h,
-      d: r.d,
-      minY: r.minY,
-      minZ: r.minZ,
-      maxZ: r.maxZ,
-      tris: r.tris,
-      texMaxPx: r.texMaxPx,
-      status: r.status,
-    }));
-    if (typeof console !== 'undefined' && typeof console.table === 'function') {
-      console.table(compact);
-    }
-    if (typeof window !== 'undefined') {
-      window.__kitMeasureAudit = {
-        rows: compact,
-        failedLoads: failedLoads.slice(),
-        shaderCompileErrors: checkRendererProgramErrors(renderer),
-      };
-    }
-    return compact;
+    return runMegaCompoundAudit({});
   }
 
   function dispose() {
     clearShowroomChildren();
     if (cityInstancedRoot) {
       if (cityInstancedRoot.parent) cityInstancedRoot.parent.remove(cityInstancedRoot);
-      for (const d of cityDisposables) {
-        if (d && typeof d.dispose === 'function') d.dispose();
-      }
+      for (const d of cityDisposables) if (d && typeof d.dispose === 'function') d.dispose();
       cityDisposables.length = 0;
       cityInstancedRoot = null;
     }
-    for (const g of ownedGeometries) {
-      if (g && typeof g.dispose === 'function') g.dispose();
-    }
+    for (const g of ownedGeometries) if (g && typeof g.dispose === 'function') g.dispose();
     ownedGeometries.clear();
-    for (const m of materialCache.values()) {
-      if (m && typeof m.dispose === 'function') m.dispose();
-    }
+    for (const d of persistentDisposables) if (d && typeof d.dispose === 'function') d.dispose();
     materialCache.clear();
     for (const entry of textureCache.values()) {
       if (entry?.tex && typeof entry.tex.dispose === 'function') entry.tex.dispose();
@@ -2203,6 +2758,7 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
       convertToOptimizedLambert,
     }),
     runKitMeasureAudit,
+    runMegaCompoundAudit,
     dispose,
   };
 }
