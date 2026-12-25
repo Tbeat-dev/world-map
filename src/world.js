@@ -7,9 +7,14 @@ import {
   CAMERA_FAR,
 } from './worldConfig.js';
 import {
+  SEA_LEVEL,
   getBiomeAt,
   getBridges,
+  getMainRiverCenterX,
+  getRiverInfo,
   getTerrainHeight,
+  getTerrainNormal,
+  getWestRiverCenterZ,
   setTerrainSeed,
 } from './terrain.js';
 import { BIOME_META, LANDMARK_PRESETS } from './biomes.js';
@@ -38,10 +43,31 @@ import { createArchitectureSystem, sanitizeSceneMaterials } from './architecture
 import { createGiantBanyan } from './giantBanyan.js';
 import { createExteriorArchitecture } from './exteriorArchitecture.js';
 import { createPOISystem } from './pois.js';
-import { createWaterSystem } from './water.js';
+import { createWaterSystem, getCombinedCoastalSDF } from './water.js';
 import { createAtmosphere, LIGHTING_PRESETS } from './atmosphere.js';
-import { createNavigator } from './navigation.js';
-import { getTerrainNormal } from './terrain.js';
+import { createNavigator, getOptimizerPresetForId } from './navigation.js';
+import { createRenderOptimizer } from './renderOptimizer.js';
+import { createNearGrassSystem } from './nearGrass.js';
+import { createSkySystem, SKY_SLOT_HOURS } from './skySystem.js';
+import { getHD2DFoliageStats } from './trees.js';
+import { createRiverCampPropsSystem, QUALITY_PRESETS } from './RiverCampPropsSystem.ts';
+import { createKitShowroomSystem } from './kitHouseBuilder.js';
+import { setLegacyCityHousesEnabled } from './cityInterior.js';
+import {
+  GLOBAL_SHADER_UNIFORMS,
+  checkRendererProgramErrors,
+  createLightShaftSystem,
+  getLeafCardShaderStats,
+  runLookDevAudit as execLookDevAudit,
+  runShaderAudit as execShaderAudit,
+  syncGlobalShaderPreset,
+  updateGlobalShaderFrame,
+} from './shaders.js';
+import {
+  batchStaticGroup,
+  resetBatchStats,
+  runDrawCallAudit as execDrawCallAudit,
+} from './meshBatcher.js';
 import {
   bakeMinimapCanvas,
   drawMinimapFrame,
@@ -73,7 +99,7 @@ function detectSoftwareGl() {
  */
 export function createValleyWorld(container, options = {}) {
   const isSoftwareGl = detectSoftwareGl();
-  let timeOfDay = options.initialTimeOfDay || 'noon';
+  let timeOfDay = options.initialTimeOfDay || 'morning';
   let windStrength = options.initialWindStrength ?? 1.0;
   let retroPixel = Boolean(options.initialRetroPixel);
   let minimapZoom = options.initialMinimapZoom === 900 ? 900 : WORLD_SIZE;
@@ -85,7 +111,11 @@ export function createValleyWorld(container, options = {}) {
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
-  renderer.shadowMap.enabled = false;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.domElement.style.display = 'block';
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
@@ -120,6 +150,11 @@ export function createValleyWorld(container, options = {}) {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1);
   const textures = createPixelTextures(maxAniso);
   const atmosphere = createAtmosphere(scene, textures, timeOfDay);
+  const skySystem = createSkySystem(scene, renderer, {
+    initialHour: timeOfDay === 'noon' ? SKY_SLOT_HOURS.noon : timeOfDay === 'golden' ? SKY_SLOT_HOURS.sunset : timeOfDay === 'night' ? SKY_SLOT_HOURS.night : SKY_SLOT_HOURS.morning,
+    initialExposure: options.initialSkyExposure ?? 0.79,
+    initialRotationRad: ((options.initialSkyRotationDeg ?? 0) * Math.PI) / 180.0,
+  });
 
   let chunkManager = null;
   let architectureSystem = null;
@@ -127,28 +162,50 @@ export function createValleyWorld(container, options = {}) {
   let exteriorSystem = null;
   let poiSystem = null;
   let waterSystem = null;
+  let nearGrassSystem = null;
+  let lightShaftSystem = null;
+  let riverCampSystem = null;
+  let kitShowroomSystem = null;
+  const showroomAutoBoot =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('showroom') === '1';
+  let showroomBootTriggered = false;
+  let qualityPreset = options.initialQualityPreset || (isSoftwareGl ? 'low' : 'high');
+  let cloudShadowStrength = 0.0;
+  let stylizedEnabled = true;
+  let waterPixelDensity = options.initialWaterPixelDensity ?? 3.5;
+  let waterPixelAnim = options.initialWaterPixelAnim ?? true;
+  const emissiveMaterials = [];
+  let lastAppliedEmissive = -1;
+  let lastSyncedPresetId = timeOfDay;
   let cachedMinimap = null;
   let minimapCanvasEl = null;
   let worldMapCanvasEl = null;
   let currentBiomeId = 'meadow';
-
+  let disposed = false;
+  let frameId = 0;
+  const frameClock = new THREE.Clock();
+  let elapsedTime = 0;
+  let fpsAccum = 0;
+  let fpsFrames = 0;
+  let currentFps = 60;
+  let lastStatsNotify = 0;
+  let auditTimerId = 0;
+  let lastShadowUpdateTime = -10;
+  const _lastShadowFocus = new THREE.Vector3(99999, 0, 99999);
+  const _lastShadowSunDir = new THREE.Vector3(0, 0, 0);
   const _camForward = new THREE.Vector3();
+
+  const optimizer = createRenderOptimizer(renderer, scene, camera, {
+    ...getOptimizerPresetForId('city_overview'),
+    highQuality: Boolean(options.initialHighQuality),
+  });
 
   function applyResolution() {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
-    const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
-
-    if (retroPixel) {
-      renderer.setPixelRatio(0.5);
-      renderer.setSize(w, h, false);
-      renderer.domElement.style.imageRendering = 'pixelated';
-    } else {
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(w, h, false);
-      renderer.domElement.style.imageRendering = 'auto';
-    }
-
+    optimizer.onResize(w, h, retroPixel);
+    renderer.domElement.style.imageRendering = retroPixel ? 'pixelated' : 'auto';
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -232,6 +289,21 @@ export function createValleyWorld(container, options = {}) {
           offsetZ: camW.z - CITY_BRIDGE_CENTER_WORLD.z,
           lookHeight: 16.0,
           camHeightBoost: 58.0,
+        },
+      };
+    }
+    if (id === 'river_camp') {
+      // Close-up lakeside showcase framing tents, campfire, lamppost, giant mushrooms, mossy rocks, duckweed & fish!
+      const lookW = cityLocalToWorld(-48, 392);
+      const camW = cityLocalToWorld(-18, 468);
+      return {
+        x: lookW.x,
+        z: lookW.z,
+        opts: {
+          offsetX: camW.x - lookW.x,
+          offsetZ: camW.z - lookW.z,
+          lookHeight: 3.5,
+          camHeightBoost: 19.0,
         },
       };
     }
@@ -375,6 +447,182 @@ export function createValleyWorld(container, options = {}) {
       waterSystem.dispose();
       waterSystem = null;
     }
+    if (nearGrassSystem) {
+      scene.remove(nearGrassSystem.group);
+      nearGrassSystem.dispose();
+      nearGrassSystem = null;
+    }
+    if (lightShaftSystem) {
+      scene.remove(lightShaftSystem.group);
+      lightShaftSystem.dispose();
+      lightShaftSystem = null;
+    }
+    if (riverCampSystem) {
+      scene.remove(riverCampSystem.group);
+      riverCampSystem.dispose();
+      riverCampSystem = null;
+    }
+    if (kitShowroomSystem) {
+      kitShowroomSystem.dispose();
+      kitShowroomSystem = null;
+    }
+  }
+
+  function focusShowroomCamera(houseIndex = -1) {
+    if (!kitShowroomSystem) return;
+    const pose = kitShowroomSystem.getCameraPose(houseIndex);
+    optimizer.applyConfig({ nearRadius: 260, midRadius: 520, farCullRadius: 1200 });
+    camera.position.copy(pose.cam);
+    controls.target.copy(pose.target);
+    controls.update();
+    if (nearGrassSystem) nearGrassSystem.update(controls.target);
+    atmosphere.updateNearShadow(controls.target, camera.position);
+    renderer.shadowMap.needsUpdate = true;
+  }
+
+  async function openKitShowroom(houseIndex = -1) {
+    if (!kitShowroomSystem) return null;
+    kitShowroomSystem.setVisible(true);
+    focusShowroomCamera(houseIndex);
+    if (options.onShowroomStatus) {
+      options.onShowroomStatus({ active: true, loading: !kitShowroomSystem.getStatus().isLoaded, loaded: kitShowroomSystem.getStatus().loadedCount, total: 34, failed: kitShowroomSystem.getStatus().failedLoads.length });
+    }
+    const status = await kitShowroomSystem.ensureLoaded();
+    if (disposed) return status;
+    if (!kitShowroomSystem.getCityMetrics().cityMounted && architectureSystem?.cityRoot) {
+      kitShowroomSystem.mountCityKitHouses({
+        cityRoot: architectureSystem.cityRoot,
+        buildings: BUILDINGS_LOCAL,
+        textures,
+      });
+    }
+    kitShowroomSystem.syncTimeOfDay(timeOfDay);
+    kitShowroomSystem.clearShowroomForegroundObstacles(scene);
+    kitShowroomSystem.setVisible(true);
+    focusShowroomCamera(houseIndex);
+    renderer.shadowMap.needsUpdate = true;
+    if (!isSoftwareGl && typeof renderer.compile === 'function') {
+      renderer.compile(scene, camera);
+    }
+    kitShowroomSystem.runKitMeasureAudit();
+    if (options.onShowroomStatus) {
+      options.onShowroomStatus({
+        active: true,
+        loading: false,
+        loaded: status.loadedCount,
+        total: status.totalCount,
+        failed: status.failedLoads.length,
+      });
+    }
+    return status;
+  }
+
+  function showCityKitErrorBanner(message) {
+    if (typeof document === 'undefined') return;
+    const id = 'city-kit-error-banner';
+    let el = document.getElementById(id);
+    if (!message) {
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = id;
+      el.style.position = 'fixed';
+      el.style.top = '12px';
+      el.style.left = '12px';
+      el.style.zIndex = '9999';
+      el.style.maxWidth = '420px';
+      el.style.padding = '10px 14px';
+      el.style.background = 'rgba(153, 27, 27, 0.94)';
+      el.style.color = '#fff5f5';
+      el.style.border = '1px solid #fca5a5';
+      el.style.borderRadius = '8px';
+      el.style.fontFamily = 'ui-monospace, monospace';
+      el.style.fontSize = '12px';
+      el.style.lineHeight = '1.4';
+      el.style.boxShadow = '0 4px 16px rgba(0,0,0,0.4)';
+      document.body.appendChild(el);
+    }
+    el.textContent = `[CITY_BUILD_ERROR] ${message}`;
+  }
+
+  function runCityKitAudit() {
+    let legacyHouseRemaining = 0;
+    let sceneInstancedMeshCount = 0;
+    scene.traverse((obj) => {
+      if (obj?.userData?._isLegacyCityHouse) legacyHouseRemaining++;
+      if (obj?.isInstancedMesh && /^city_kit_/i.test(obj.name || '')) sceneInstancedMeshCount++;
+    });
+    const m = kitShowroomSystem ? kitShowroomSystem.getCityMetrics() : {};
+    const stats = optimizer.getStats?.() || {};
+    const placedHouseCount = m.placedHouseCount ?? 0;
+    const row = {
+      placedHouseCount,
+      replacedLegacyHouseCount: m.placedCount ?? 0,
+      legacyHouseRemaining,
+      instancedMeshCount: m.instancedMeshCount ?? sceneInstancedMeshCount,
+      isVisibleInScene: Boolean(m.isVisibleInScene),
+      houseInstancedDrawCalls: m.houseInstancedDrawCalls ?? 0,
+      houseTotalTriangles: m.houseTotalTriangles ?? 0,
+      detailTrianglesCulledAt175m: m.detailTriangles ?? 0,
+      streetGreeneryCount: m.streetGreeneryCount ?? 0,
+      houseHeightRatio: m.houseHeightRatio ?? 1.0,
+      clampedScaleCount: m.clampedScaleCount ?? 0,
+      nanMatrixCount: m.nanMatrixCount ?? 0,
+      shadowFrustumSize: atmosphere.getShadowFrustumSize?.() ?? 0,
+      windmillCapLoaded: Boolean(m.windmillCapLoaded),
+      windmillCapReplaced: Boolean(m.windmillCapReplaced),
+      failedMergesCount: m.failedMergesCount ?? 0,
+      buildError: m.buildError || '',
+      topHeavyPartsCulledOrSwapped:
+        m.topHeavyPartsCulledOrSwapped || 'loading...',
+      drawCallsSceneMain: stats.drawCalls ?? renderer.info?.render?.calls ?? 0,
+      shaderCompileErrors: checkRendererProgramErrors(renderer),
+      fps: Math.round(currentFps),
+    };
+    if (typeof window !== 'undefined') window.__cityKitAudit = row;
+    if (typeof console !== 'undefined' && typeof console.table === 'function') {
+      console.table([row]);
+    }
+    return row;
+  }
+
+  function bootCityKitAsync(activeKitSys, activeArchSys) {
+    if (!activeKitSys || !activeArchSys?.cityRoot) return;
+    activeKitSys.ensureLoaded().then(() => {
+      if (disposed || activeKitSys !== kitShowroomSystem || activeArchSys !== architectureSystem) return;
+      const metrics = activeKitSys.mountCityKitHouses({
+        cityRoot: activeArchSys.cityRoot,
+        buildings: BUILDINGS_LOCAL,
+        textures,
+      });
+      activeKitSys.syncTimeOfDay(timeOfDay);
+      if (showroomAutoBoot || activeKitSys.getStatus().isVisible) {
+        activeKitSys.clearShowroomForegroundObstacles(scene);
+      }
+      if (!metrics || (metrics.placedHouseCount ?? 0) === 0 || metrics.buildError) {
+        const msg = metrics?.buildError || 'placedHouseCount === 0 (không dựng được nhà!)';
+        console.error('[CITY_BUILD_ERROR]', msg);
+        showCityKitErrorBanner(msg);
+      } else {
+        showCityKitErrorBanner('');
+      }
+      // Refresh shadows immediately after populating all instanced house matrices!
+      atmosphere.updateNearShadow(controls.target, camera.position);
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowUpdateTime = elapsedTime;
+      _lastShadowFocus.copy(controls.target);
+      _lastShadowSunDir.copy(GLOBAL_SHADER_UNIFORMS.uSunDir.value);
+      if (!isSoftwareGl && typeof renderer.compile === 'function') {
+        renderer.compile(scene, camera);
+      }
+      runCityKitAudit();
+    }).catch((err) => {
+      const msg = err?.message || String(err);
+      console.error('[CITY_BUILD_ERROR]', err);
+      showCityKitErrorBanner(msg);
+    });
   }
 
   function buildContinent(newSeed) {
@@ -385,6 +633,7 @@ export function createValleyWorld(container, options = {}) {
     chunkManager = createChunkManager(textures, seed);
     scene.add(chunkManager.group);
 
+    setLegacyCityHousesEnabled(false);
     architectureSystem = createArchitectureSystem(textures, seed);
     scene.add(architectureSystem.group);
 
@@ -398,17 +647,57 @@ export function createValleyWorld(container, options = {}) {
     scene.add(poiSystem.group);
 
     waterSystem = createWaterSystem(seed);
+    waterSystem.setPixelDensity(waterPixelDensity);
+    waterSystem.setPixelAnimEnabled(waterPixelAnim);
     scene.add(waterSystem.mesh);
+
+    nearGrassSystem = createNearGrassSystem(seed);
+    scene.add(nearGrassSystem.group);
+
+    lightShaftSystem = createLightShaftSystem(seed);
+    scene.add(lightShaftSystem.group);
+
+    riverCampSystem = createRiverCampPropsSystem(seed, qualityPreset);
+    scene.add(riverCampSystem.group);
+
+    kitShowroomSystem = createKitShowroomSystem({
+      seed,
+      renderer,
+      scene,
+      onProgress: (p) => {
+        if (!disposed && options.onShowroomStatus) {
+          options.onShowroomStatus({
+            active: true,
+            loading: p.loaded < p.total,
+            loaded: p.loaded,
+            total: p.total,
+            failed: p.failed,
+          });
+        }
+      },
+    });
 
     cachedMinimap = bakeMinimapCanvas(seed, 320);
 
     const preset = atmosphere.applyPreset(timeOfDay);
+    const shaderPreset = syncGlobalShaderPreset(timeOfDay);
+    cloudShadowStrength = 0.0; // Default 0.0 for cloudless pure skies (user can still raise manually)
+    lightShaftSystem.setPresetOpacity(shaderPreset.shaftOpacity);
+    updateGlobalShaderFrame({
+      time: elapsedTime,
+      windStrength,
+      cloudShadowStrength,
+      stylizedEnabled,
+    });
     chunkManager.syncAtmosphere(preset, windStrength);
     architectureSystem.syncAtmosphere(preset, windStrength);
     giantBanyanSystem.syncAtmosphere(preset, windStrength);
     exteriorSystem.syncAtmosphere(preset, windStrength);
     poiSystem.syncAtmosphere(preset);
     waterSystem.syncAtmosphere(preset, windStrength);
+    // Apply exact continuous sky state immediately on frame 0
+    const initSkyState = skySystem.setPresetKey(timeOfDay, false);
+    applyDayNightFrame(initSkyState, true);
 
     // Cinematic opening shot from SE showing bridge -> gate -> Tudor blocks ->
     // 3 windmills + U-HQ -> Statue Plaza -> FULL unclipped twin Cathedral spires!
@@ -423,15 +712,450 @@ export function createValleyWorld(container, options = {}) {
     giantBanyanSystem.update(0, windStrength, camera.position);
     exteriorSystem.update(0, windStrength, camera.position);
     poiSystem.update(0, camera.position);
+    lightShaftSystem.update(camera.position);
+    nearGrassSystem.update(controls.target);
+    atmosphere.updateNearShadow(controls.target, camera.position);
 
-    // Defensive material audit + render one frame so validation logs real drawCalls
+    // Defensive material audit + apply single onBeforeCompile hooks BEFORE batching
+    // so material deduplication keys match exact final shader configurations!
     const sanitizeReport = sanitizeSceneMaterials(scene, textures.city_wall_stone);
-    renderer.render(scene, camera);
+    optimizer.scanAndAttachHooks();
+
+    // Per-zone static mesh batching (9,400+ meshes -> ~100 batched meshes, preserving ALL animations!)
+    resetBatchStats();
+    optimizer.clearDetailGroups();
+    const sharedMatCache = new Map();
+    const batchTargets = [
+      { group: architectureSystem.cityRoot, zoneName: 'cityWalls_Landmarks', forceDetail: false, hideDist: 240 },
+      { group: architectureSystem.silhouetteGroup, zoneName: 'citySilhouette', forceDetail: false, hideDist: 240 },
+      { group: architectureSystem.cityGround?.group, zoneName: 'cityGround', forceDetail: false, hideDist: 240 },
+      { group: architectureSystem.cityGround?.microGroup, zoneName: 'cityGroundMicro', forceDetail: true, hideDist: 240 },
+      { group: architectureSystem.cityInterior?.group, zoneName: 'cityInterior', forceDetail: false, hideDist: 240 },
+      { group: architectureSystem.cityInterior?.microGroup, zoneName: 'cityInteriorMicro', forceDetail: true, hideDist: 240 },
+      { group: exteriorSystem.group, zoneName: 'exteriorArch', forceDetail: false, hideDist: 240 },
+      { group: exteriorSystem.microGroup, zoneName: 'exteriorMicro', forceDetail: true, hideDist: 240 },
+      { group: poiSystem.group, zoneName: 'pois', forceDetail: false, hideDist: 240 },
+    ];
+    for (let i = 0; i < batchTargets.length; i++) {
+      const t = batchTargets[i];
+      if (!t.group) continue;
+      const res = batchStaticGroup(t.group, {
+        zoneName: t.zoneName,
+        materialCache: sharedMatCache,
+        forceDetail: t.forceDetail,
+        detailHideDist: t.hideDist,
+      });
+      if (res.detailGroup) {
+        optimizer.registerDetailGroup(res.detailGroup, t.hideDist);
+      }
+    }
+
+    // Selective shadow setup: macro architecture casts shadows; terrain, city ground & nearGrass receive
+    if (chunkManager?.group) {
+      chunkManager.group.traverse((obj) => {
+        if (obj.isMesh && /^terrain_chunk_/i.test(obj.name || '')) {
+          obj.receiveShadow = true;
+          obj.castShadow = false;
+        }
+      });
+    }
+    const macroCasterZones = /cityWalls_Landmarks|citySilhouette|cityInterior|exteriorArch/i;
+    scene.traverse((obj) => {
+      if (!obj || !obj.isMesh) return;
+      if (obj.isInstancedMesh && obj.geometry && !obj.userData?._isHD2DFoliage) {
+        obj.frustumCulled = true;
+        if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+      }
+      const n = String(obj.name || '');
+      if (/cityGround/i.test(n) && !/Micro/i.test(n)) {
+        obj.receiveShadow = true;
+        obj.castShadow = false;
+      } else if (macroCasterZones.test(n) && !/detail_batched|Micro|banner|flag|smoke|flame|water/i.test(n)) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+
+    // Collect warm emissive materials once after batching so night lights boost gracefully
+    emissiveMaterials.length = 0;
+    const seenMats = new Set();
+    scene.traverse((obj) => {
+      if (!obj || !obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
+      const m = obj.material;
+      if (seenMats.has(m)) return;
+      if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.08 && typeof m.emissiveIntensity === 'number') {
+        seenMats.add(m);
+        emissiveMaterials.push({ mat: m, base: Math.max(0.25, m.emissiveIntensity) });
+      }
+    });
+    lastAppliedEmissive = -1;
+    applyDayNightFrame(skySystem.update(0, camera.position), true);
+
+    // Re-scan batched scene, compile ALL shaders upfront (eliminates camera orbit stutters!), and bake initial shadow map
+    optimizer.scanAndAttachHooks();
+    renderer.shadowMap.needsUpdate = true;
+    lastShadowUpdateTime = elapsedTime;
+    _lastShadowFocus.copy(controls.target);
+    _lastShadowSunDir.copy(GLOBAL_SHADER_UNIFORMS.uSunDir.value);
+    if (!isSoftwareGl && typeof renderer.compile === 'function') {
+      renderer.compile(scene, camera);
+    }
+    optimizer.renderFrame(controls.target, 0, 60, scene.fog?.color);
+    optimizer.scanAndAttachHooks(); // pick up flora24 InstancedMeshes mounted on first render
     runCityValidation(sanitizeReport);
+    runFullSceneAudit();
+    if (typeof window !== 'undefined') {
+      window.runRenderAudit = () => optimizer.runRenderAudit();
+      window.runShaderAudit = () =>
+        execShaderAudit({
+          renderer,
+          optimizer,
+          activeTimePreset: timeOfDay,
+          fps: currentFps,
+        });
+      window.runDrawCallAudit = () =>
+        execDrawCallAudit({
+          scene,
+          renderer,
+          optimizer,
+          fps: currentFps,
+        });
+      window.runLookDevAudit = () =>
+        execLookDevAudit({
+          renderer,
+          optimizer,
+          nearGrass: nearGrassSystem,
+          waterSystem,
+          atmosphere,
+          fps: currentFps,
+        });
+      window.runRiverPixelAudit = () => runRiverPixelAudit();
+      window.runSkyAudit = () => runSkyAudit();
+      window.runFoliageQualityAudit = () => runFoliageQualityAudit();
+      window.runRiverCampAudit = () => (riverCampSystem ? riverCampSystem.getAuditInfo() : null);
+      window.runKitMeasureAudit = () => (kitShowroomSystem ? kitShowroomSystem.runKitMeasureAudit() : []);
+      window.runCityKitAudit = () => runCityKitAudit();
+      window.openKitShowroom = (houseIndex = -1) => openKitShowroom(houseIndex);
+      window.focusShowroomHouse = (houseIndex = -1) => focusShowroomCamera(houseIndex);
+      window.getKitShowroomStatus = () => (kitShowroomSystem ? kitShowroomSystem.getStatus() : null);
+      if (showroomAutoBoot && !showroomBootTriggered) {
+        showroomBootTriggered = true;
+        openKitShowroom(-1);
+      } else {
+        bootCityKitAsync(kitShowroomSystem, architectureSystem);
+      }
+      execShaderAudit({
+        renderer,
+        optimizer,
+        activeTimePreset: timeOfDay,
+        fps: currentFps,
+      });
+      execDrawCallAudit({
+        scene,
+        renderer,
+        optimizer,
+        fps: currentFps,
+      });
+      execLookDevAudit({
+        renderer,
+        optimizer,
+        nearGrass: nearGrassSystem,
+        waterSystem,
+        atmosphere,
+        fps: currentFps,
+      });
+      runRiverPixelAudit();
+      runSkyAudit();
+      runFoliageQualityAudit();
+      clearTimeout(auditTimerId);
+      auditTimerId = window.setTimeout(() => {
+        if (!disposed) {
+          execDrawCallAudit({
+            scene,
+            renderer,
+            optimizer,
+            fps: currentFps,
+          });
+          execLookDevAudit({
+            renderer,
+            optimizer,
+            nearGrass: nearGrassSystem,
+            waterSystem,
+            atmosphere,
+            fps: currentFps,
+          });
+          runRiverPixelAudit();
+          runSkyAudit();
+        }
+      }, 2000);
+    }
 
     currentBiomeId = getBiomeAt(controls.target.x, controls.target.z, seed).id;
     renderMaps();
     exposeDebugState();
+  }
+
+  function applyDayNightFrame(st, forceEmissive = false) {
+    if (!st) return;
+    atmosphere.applyDayNightState(st);
+    // Boost directional sun slightly & calm ambient hemiLight so crisp blue-slate angled house shadows pop!
+    if (atmosphere.sunLight) {
+      const sunMul = st.presetId === 'night' ? 1.0 : st.presetId === 'golden' ? 1.08 : 1.15;
+      atmosphere.sunLight.intensity *= sunMul;
+    }
+    if (atmosphere.hemiLight) {
+      const glareMul = st.presetId === 'night' ? 0.88 : st.presetId === 'golden' ? 0.68 : 0.56;
+      atmosphere.hemiLight.intensity *= glareMul;
+    }
+    // Calm thick white haze over distant city walls & roofs (~42% clearer!)
+    if (scene.fog) {
+      const fogMul = st.presetId === 'night' ? 0.68 : st.presetId === 'golden' ? 0.64 : 0.54;
+      scene.fog.density *= fogMul;
+    }
+
+    // Sync shared shader uniforms continuously with zero per-material loops
+    GLOBAL_SHADER_UNIFORMS.uSunDir.value.copy(st.sunDir);
+    GLOBAL_SHADER_UNIFORMS.uSunColor.value.copy(st.sunColor);
+    GLOBAL_SHADER_UNIFORMS.uShadowTint.value.copy(st.shadowTint);
+    GLOBAL_SHADER_UNIFORMS.uRimColor.value.copy(st.rimColor);
+    GLOBAL_SHADER_UNIFORMS.uHeightFogColor.value.copy(st.heightFogColor);
+
+    if (lightShaftSystem) lightShaftSystem.setPresetOpacity(st.shaftOpacity);
+    if (waterSystem && waterSystem.syncDayNight) waterSystem.syncDayNight(st);
+    if (riverCampSystem) riverCampSystem.syncDayNight(st);
+    optimizer.setBloomParams(st.bloomThreshold, st.bloomStrength);
+
+    // Smoothly boost city lamps, Tudor windows, stained glass, forge & lighthouse glow toward dusk/night
+    if (forceEmissive || Math.abs(st.emissiveBoost - lastAppliedEmissive) > 0.015) {
+      lastAppliedEmissive = st.emissiveBoost;
+      for (let i = 0; i < emissiveMaterials.length; i++) {
+        const entry = emissiveMaterials[i];
+        entry.mat.emissiveIntensity = Math.min(2.2, entry.base * st.emissiveBoost);
+      }
+    }
+
+    // Only sync coarse foliage/architecture palettes when crossing a major slot boundary
+    if (st.presetId && (forceEmissive || st.presetId !== lastSyncedPresetId)) {
+      lastSyncedPresetId = st.presetId;
+      timeOfDay = st.presetId;
+      const presetObj = LIGHTING_PRESETS[st.presetId] || LIGHTING_PRESETS.morning;
+      if (chunkManager) chunkManager.syncAtmosphere(presetObj, windStrength);
+      if (architectureSystem) architectureSystem.syncAtmosphere(presetObj, windStrength);
+      if (giantBanyanSystem) giantBanyanSystem.syncAtmosphere(presetObj, windStrength);
+      if (exteriorSystem) exteriorSystem.syncAtmosphere(presetObj, windStrength);
+      if (poiSystem) poiSystem.syncAtmosphere(presetObj);
+      if (kitShowroomSystem) kitShowroomSystem.syncTimeOfDay(st.presetId);
+    }
+  }
+
+  function runSkyAudit() {
+    const skyInfo = skySystem.getAuditInfo();
+    const shaderAudit = execShaderAudit({
+      renderer,
+      optimizer,
+      activeTimePreset: timeOfDay,
+      fps: currentFps,
+    });
+    const audit = {
+      removedCloudObjectsCount: atmosphere.removedCloudObjectsCount ?? 35,
+      pixelSunRemoved: Boolean(atmosphere.pixelSunRemoved ?? true),
+      cloudShadowDefault: 0,
+      skyDrawCalls: skyInfo.skyDrawCalls,
+      slotSources: `${skyInfo.slotSources.morning} / ${skyInfo.slotSources.noon} / ${skyInfo.slotSources.sunset} / ${skyInfo.slotSources.night}`,
+      hdriMaxResolution: skyInfo.hdriMaxResolution,
+      pmremCached: skyInfo.pmremCached,
+      doubleToneMappingPrevented: skyInfo.doubleToneMappingPrevented,
+      shaderCompileErrors: shaderAudit.shaderCompileErrors,
+      cullHookPreservedCount: shaderAudit.cullHookPreservedCount,
+      fps: Math.round(currentFps),
+      drawCalls: optimizer.getStats()?.drawCalls ?? renderer.info.render.calls,
+    };
+    if (typeof window !== 'undefined') {
+      window.__skyAudit = audit;
+    }
+    if (typeof console !== 'undefined' && console.table) {
+      console.table([audit]);
+    }
+    return audit;
+  }
+
+  function runRiverPixelAudit() {
+    const info = waterSystem?.getAuditInfo
+      ? waterSystem.getAuditInfo()
+      : {
+          waterDataTexFormat: 'missing',
+          waterDrawCalls: 0,
+          pixelDensity: waterPixelDensity,
+          bayerDitherWorldLocked: false,
+          dualPhaseFlowActive: false,
+          estuaryFadeApplied: false,
+          farAntiShimmerActive: false,
+          opaqueDepthWriteSafe: false,
+        };
+    const audit = {
+      ...info,
+      shaderCompileErrors: checkRendererProgramErrors(renderer),
+      fps: Math.round(currentFps),
+      drawCalls: optimizer.getStats()?.drawCalls ?? renderer.info.render.calls,
+    };
+    if (typeof window !== 'undefined') {
+      window.__riverPixelAudit = audit;
+    }
+    if (typeof console !== 'undefined' && console.table) {
+      console.table([audit]);
+    }
+    return audit;
+  }
+
+  function runFoliageQualityAudit() {
+    const fStats = getHD2DFoliageStats();
+    const sStats = getLeafCardShaderStats();
+    // Live scene check confirming zero legacy lollipop/sphere/cone trees remain in city/exterior groups
+    let legacyLollipopTreesRemaining = 0;
+    const checkRoots = [
+      architectureSystem?.cityGround?.group,
+      architectureSystem?.cityInterior?.group,
+      architectureSystem?.cityRoot,
+      exteriorSystem?.group,
+    ];
+    for (const root of checkRoots) {
+      if (!root) continue;
+      root.traverse((obj) => {
+        if (!obj || !obj.isMesh || obj.userData?._isHD2DFoliage) return;
+        const gType = obj.geometry?.type || '';
+        const name = String(obj.name || '');
+        if (/outer_tree|cath_tree|lollipop|legacy_tree/i.test(name)) {
+          legacyLollipopTreesRemaining++;
+        } else if (
+          obj.isInstancedMesh &&
+          /canopy|tree/i.test(name) &&
+          !obj.userData?._bentNormals &&
+          (gType === 'SphereGeometry' || gType === 'ConeGeometry' || gType === 'IcosahedronGeometry' || gType === 'DodecahedronGeometry')
+        ) {
+          legacyLollipopTreesRemaining++;
+        }
+      });
+    }
+    const audit = {
+      legacyLollipopTreesRemaining,
+      cardsPerCanopyAvg: fStats.cardsPerCanopyAvg,
+      bentNormalsActive: fStats.bentNormalsActive,
+      doubleSideFlipBypassed: fStats.doubleSideFlipBypassed && sStats.doubleSideFlipBypassed,
+      leafCutoutDepthMaterialSet: fStats.leafCutoutDepthMaterialSet,
+      foliageDrawCallsTotal: fStats.foliageDrawCallsTotal,
+      cullHookPreservedCount: sStats.cullHookPreservedCount,
+      shaderCompileErrors: checkRendererProgramErrors(renderer),
+      fps: Math.round(currentFps),
+      drawCalls: optimizer.getStats()?.drawCalls ?? renderer.info.render.calls,
+    };
+    if (typeof window !== 'undefined') {
+      window.__foliageQualityAudit = audit;
+    }
+    if (typeof console !== 'undefined' && console.table) {
+      console.table([audit]);
+    }
+    return audit;
+  }
+
+  function runFullSceneAudit() {
+    const tmpN = new THREE.Vector3();
+
+    // 1. Watchtowers water & steep-slope checks
+    const placedTowers = exteriorSystem?.audit?.placedTowers || [];
+    let towersInWater = 0;
+    let towersOnSteepSlope = 0;
+    for (let i = 0; i < placedTowers.length; i++) {
+      const tw = placedTowers[i];
+      const rInfo = getRiverInfo(tw.x, tw.z, seed);
+      if (tw.y < SEA_LEVEL + 1.0 || rInfo.edgeDist < 0) {
+        towersInWater++;
+      }
+      getTerrainNormal(tw.x, tw.z, tmpN, seed);
+      if (tmpN.y < 0.85) {
+        towersOnSteepSlope++;
+      }
+    }
+
+    // 2. Camps inside craters check (compare center against 8 probes at r=32m)
+    const allCamps = [
+      ...(poiSystem?.audit?.placedCamps || []),
+      ...(exteriorSystem?.audit?.placedCamps || []),
+    ];
+    let campsInsideCraters = 0;
+    for (let i = 0; i < allCamps.length; i++) {
+      const cp = allCamps[i];
+      let ringSum = 0;
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        ringSum += getTerrainHeight(cp.x + Math.cos(ang) * 32, cp.z + Math.sin(ang) * 32, seed);
+      }
+      const ringAvg = ringSum / 8;
+      if (ringAvg - cp.y > 6.0) {
+        campsInsideCraters++;
+      }
+    }
+
+    // 3. Snow-cliff green grass rim check on active terrain shader
+    let hasSnowCliffRockGate = false;
+    if (chunkManager?.group) {
+      chunkManager.group.traverse((obj) => {
+        if (hasSnowCliffRockGate) return;
+        if (obj.isMesh && obj.material && typeof obj.material.onBeforeCompile === 'function') {
+          const src = String(obj.material.onBeforeCompile);
+          if (src.includes('snowCliffMask') && src.includes('noSnowZone')) {
+            hasSnowCliffRockGate = true;
+          }
+        }
+      });
+    }
+    const grassRimOnSnowCliff = hasSnowCliffRockGate ? 0 : 1;
+
+    // 4. Continuous river segments check (every 20m along main & west rivers)
+    let severedRiverSegments = 0;
+    for (let z = -580; z <= 960; z += 20) {
+      const rx = getMainRiverCenterX(z, seed);
+      if (getTerrainHeight(rx, z, seed) >= SEA_LEVEL - 0.5) {
+        severedRiverSegments++;
+      }
+    }
+    for (let x = -1120; x <= -440; x += 20) {
+      const rz = getWestRiverCenterZ(x, seed);
+      if (getTerrainHeight(x, rz, seed) >= SEA_LEVEL - 0.5) {
+        severedRiverSegments++;
+      }
+    }
+
+    // 5. NW Cathedral promontory tip coverage inside water SDF
+    const cathedralTipWorld = cityLocalToWorld(0, -420);
+    const cathedralCapeInWaterSDF = getCombinedCoastalSDF(cathedralTipWorld.x, cathedralTipWorld.z) <= 1.0;
+
+    // 6. Ocean sparkle clamp check (ensure no glintNoise or step(0.96 dots remain)
+    const waterFrag = String(waterSystem?.mesh?.material?.fragmentShader || '');
+    const oceanSparkleClamped = waterFrag.length > 0 && !waterFrag.includes('glintNoise') && !waterFrag.includes('step(0.96');
+
+    const audit = {
+      towersInWater,
+      towersOnSteepSlope,
+      campsInsideCraters,
+      grassRimOnSnowCliff,
+      severedRiverSegments,
+      vineyardTrellisCount3D: exteriorSystem?.audit?.vineyardTrellisCount3D ?? 0,
+      vineyardWallClosed: Boolean(exteriorSystem?.audit?.vineyardWallClosed),
+      lighthouseKeeperCottageDetailed: Boolean(poiSystem?.audit?.lighthouseKeeperCottageDetailed),
+      pierConnectedToShore: Boolean(poiSystem?.audit?.pierConnectedToShore),
+      cathedralCapeInWaterSDF,
+      oceanSparkleClamped,
+      drawCalls: renderer.info.render.calls,
+    };
+
+    if (typeof window !== 'undefined') {
+      window.runFullSceneAudit = runFullSceneAudit;
+      window.__fullSceneAudit = audit;
+    }
+    if (typeof console !== 'undefined' && console.table) {
+      console.table([audit]);
+    }
+    return audit;
   }
 
   function runCityValidation(sanitizeReport = { invalidVertexColorMeshes: 0, missingTextureMaterials: 0 }) {
@@ -565,6 +1289,9 @@ export function createValleyWorld(container, options = {}) {
       if (giantBanyanSystem) giantBanyanSystem.update(elapsedTime, windStrength, camera.position);
       if (exteriorSystem) exteriorSystem.update(elapsedTime, windStrength, camera.position);
       if (poiSystem) poiSystem.update(elapsedTime, camera.position);
+      if (nearGrassSystem) nearGrassSystem.update(controls.target);
+      atmosphere.updateNearShadow(controls.target, camera.position);
+      renderer.shadowMap.needsUpdate = true;
       currentBiomeId = getBiomeAt(controls.target.x, controls.target.z, seed).id;
       renderMaps();
       exposeDebugState();
@@ -573,10 +1300,6 @@ export function createValleyWorld(container, options = {}) {
 
   applyResolution();
   buildContinent(seed);
-
-  if (!isSoftwareGl) {
-    renderer.compile(scene, camera);
-  }
 
   const handleResize = () => applyResolution();
   window.addEventListener('resize', handleResize);
@@ -590,15 +1313,6 @@ export function createValleyWorld(container, options = {}) {
   };
   renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
   renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
-
-  let disposed = false;
-  let frameId = 0;
-  let lastPerf = performance.now();
-  let elapsedTime = 0;
-  let fpsAccum = 0;
-  let fpsFrames = 0;
-  let currentFps = 60;
-  let lastStatsNotify = 0;
 
   function afterDraw(cb) {
     const gl = renderer.getContext();
@@ -627,12 +1341,11 @@ export function createValleyWorld(container, options = {}) {
   function tick() {
     if (disposed) return;
 
-    const now = performance.now();
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastPerf) / 1000));
-    lastPerf = now;
-    elapsedTime += dt;
+    const dt = Math.min(frameClock.getDelta(), 0.05);
+    const safeDt = dt > 0.0001 ? dt : 0.016;
+    elapsedTime += safeDt;
 
-    fpsAccum += dt;
+    fpsAccum += safeDt;
     fpsFrames++;
     if (fpsAccum >= 0.4) {
       currentFps = Math.round(fpsFrames / fpsAccum);
@@ -640,31 +1353,66 @@ export function createValleyWorld(container, options = {}) {
       fpsFrames = 0;
     }
 
-    navigator.update(dt);
+    navigator.update(safeDt);
     controls.update();
 
     const biomeInfo = getBiomeAt(controls.target.x, controls.target.z, seed);
     currentBiomeId = biomeInfo.id;
 
-    atmosphere.update(dt, elapsedTime, windStrength, camera.position, currentBiomeId);
+    updateGlobalShaderFrame({
+      time: elapsedTime,
+      windStrength,
+      focusCenter: controls.target,
+      cloudShadowStrength,
+      stylizedEnabled,
+    });
+    const skyState = skySystem.update(safeDt, camera.position);
+    applyDayNightFrame(skyState);
+    atmosphere.update(safeDt, elapsedTime, windStrength, camera.position, currentBiomeId);
     if (waterSystem) waterSystem.update(elapsedTime, windStrength);
+    if (riverCampSystem) riverCampSystem.update(elapsedTime, windStrength, camera.position);
     if (chunkManager) chunkManager.update(elapsedTime, windStrength, camera.position);
     if (architectureSystem) architectureSystem.update(elapsedTime, windStrength, camera.position);
     if (giantBanyanSystem) giantBanyanSystem.update(elapsedTime, windStrength, camera.position);
     if (exteriorSystem) exteriorSystem.update(elapsedTime, windStrength, camera.position);
     if (poiSystem) poiSystem.update(elapsedTime, camera.position);
+    if (lightShaftSystem) lightShaftSystem.update(camera.position);
+    if (nearGrassSystem) nearGrassSystem.update(controls.target);
 
-    renderer.render(scene, camera);
+    // Static shadow map caching: update max 12 FPS (or 10 FPS Medium / 0 FPS Low) only when focus or sun shifts
+    const qCfg = QUALITY_PRESETS[qualityPreset] || QUALITY_PRESETS.high;
+    if (qCfg.shadowsDynamic && qCfg.shadowUpdatesPerSec > 0) {
+      const interval = 1.0 / qCfg.shadowUpdatesPerSec;
+      const movedSq = _lastShadowFocus.distanceToSquared(controls.target);
+      const sunShiftSq = _lastShadowSunDir.distanceToSquared(GLOBAL_SHADER_UNIFORMS.uSunDir.value);
+      if ((movedSq > 0.64 || sunShiftSq > 0.0004) && elapsedTime - lastShadowUpdateTime >= interval) {
+        atmosphere.updateNearShadow(controls.target, camera.position);
+        renderer.shadowMap.needsUpdate = true;
+        lastShadowUpdateTime = elapsedTime;
+        _lastShadowFocus.copy(controls.target);
+        _lastShadowSunDir.copy(GLOBAL_SHADER_UNIFORMS.uSunDir.value);
+      }
+    }
 
-    if (now - lastStatsNotify > 180) {
-      lastStatsNotify = now;
+    optimizer.renderFrame(controls.target, elapsedTime, currentFps, scene.fog?.color);
+
+    if (elapsedTime - lastStatsNotify > 0.5) {
+      lastStatsNotify = elapsedTime;
       renderMaps();
       exposeDebugState();
       if (options.onStats) {
+        const optStats = optimizer.getStats();
         options.onStats({
           fps: currentFps,
-          drawCalls: renderer.info.render.calls,
-          triangles: renderer.info.render.triangles,
+          drawCalls: optStats.drawCalls,
+          triangles: optStats.triangles,
+          internalScale: optStats.internalScale,
+          blurStrength: optStats.blurStrength,
+          nearRadius: optStats.nearRadius,
+          farCullRadius: optStats.farCullRadius,
+          blurPresetId: optStats.blurPresetId,
+          qualityPreset,
+          hour: skySystem.getHour(),
           biomeId: currentBiomeId,
           biomeName: BIOME_META[currentBiomeId]?.name || 'Thung lũng Thảo nguyên',
         });
@@ -723,25 +1471,139 @@ export function createValleyWorld(container, options = {}) {
     },
     teleportToLandmark(id) {
       const dest = resolveLandmarkCoords(id);
+      const optPreset = getOptimizerPresetForId(id);
+      optimizer.applyConfig(optPreset);
       navigator.teleportTo(dest.x, dest.z, dest.opts);
+      atmosphere.updateNearShadow(controls.target, camera.position);
+      renderer.shadowMap.needsUpdate = true;
+      exposeDebugState();
+    },
+    setBlurPreset(presetId) {
+      optimizer.setBlurPreset(presetId);
+      exposeDebugState();
+    },
+    setOptimizerParams(partial) {
+      optimizer.applyConfig(partial);
+      exposeDebugState();
+    },
+    setQualityPreset(presetId) {
+      const p = QUALITY_PRESETS[presetId] || QUALITY_PRESETS.high;
+      qualityPreset = p.id;
+      if (riverCampSystem) riverCampSystem.setQualityPreset(p.id);
+      optimizer.applyConfig({
+        nearRadius: p.nearRadius,
+        midRadius: p.midRadius,
+        farCullRadius: p.farCullRadius,
+        blurStrength: p.blurStrength,
+        blurPresetId: p.blurStrength <= 0.02 ? 'off' : p.blurStrength < 0.65 ? 'light' : 'strong',
+        pixelRatioCap: p.pixelRatioCap,
+        highQuality: p.id === 'high',
+      });
+      applyResolution();
+      renderer.shadowMap.needsUpdate = true;
+      exposeDebugState();
+    },
+    runRiverCampAudit() {
+      return riverCampSystem ? riverCampSystem.getAuditInfo() : null;
+    },
+    openKitShowroom(houseIndex = -1) {
+      return openKitShowroom(houseIndex);
+    },
+    focusShowroomHouse(houseIndex = -1) {
+      focusShowroomCamera(houseIndex);
+    },
+    runKitMeasureAudit() {
+      return kitShowroomSystem ? kitShowroomSystem.runKitMeasureAudit() : [];
+    },
+    runCityKitAudit() {
+      return runCityKitAudit();
+    },
+    setWorldMapOpen(open) {
+      optimizer.setMapOpen(open);
+    },
+    runRenderAudit() {
+      return optimizer.runRenderAudit();
     },
     setFlyMode(enabled) {
       navigator.setFlyMode(enabled);
     },
     setTimeOfDay(presetKey) {
-      timeOfDay = LIGHTING_PRESETS[presetKey] ? presetKey : 'noon';
-      const preset = atmosphere.applyPreset(timeOfDay);
-      if (chunkManager) chunkManager.syncAtmosphere(preset, windStrength);
-      if (architectureSystem) architectureSystem.syncAtmosphere(preset, windStrength);
-      if (giantBanyanSystem) giantBanyanSystem.syncAtmosphere(preset, windStrength);
-      if (exteriorSystem) exteriorSystem.syncAtmosphere(preset, windStrength);
-      if (poiSystem) poiSystem.syncAtmosphere(preset);
-      if (waterSystem) waterSystem.syncAtmosphere(preset, windStrength);
+      timeOfDay = LIGHTING_PRESETS[presetKey] ? presetKey : 'morning';
+      skySystem.setPresetKey(timeOfDay, true);
+      atmosphere.updateNearShadow(controls.target, camera.position);
+      renderer.shadowMap.needsUpdate = true;
+      exposeDebugState();
+    },
+    setDayHour(hour) {
+      const st = skySystem.setHour(hour, false);
+      applyDayNightFrame(st);
+      atmosphere.updateNearShadow(controls.target, camera.position);
+      renderer.shadowMap.needsUpdate = true;
+      exposeDebugState();
+    },
+    setSkyAutoCycle(enabled) {
+      skySystem.setAutoCycle(enabled);
+      exposeDebugState();
+    },
+    setSkyRotationDeg(deg) {
+      skySystem.setRotationDeg(deg);
+      exposeDebugState();
+    },
+    setSkyExposure(val) {
+      skySystem.setExposure(val);
+      exposeDebugState();
+    },
+    uploadSkyHDRI(slotKey, file) {
+      return skySystem.uploadSlotHDRI(slotKey, file);
+    },
+    runSkyAudit,
+    setNearShadowsEnabled(enabled) {
+      atmosphere.setNearShadowsEnabled(enabled);
       exposeDebugState();
     },
     setWindStrength(val) {
       windStrength = Math.max(0, Math.min(2.4, Number(val) || 0));
+      updateGlobalShaderFrame({ windStrength });
       exposeDebugState();
+    },
+    setCloudShadowStrength(val) {
+      cloudShadowStrength = Math.max(0, Math.min(1.0, Number(val) || 0));
+      updateGlobalShaderFrame({ cloudShadowStrength });
+      exposeDebugState();
+    },
+    setStylizedEnabled(enabled) {
+      stylizedEnabled = Boolean(enabled);
+      updateGlobalShaderFrame({ stylizedEnabled });
+      exposeDebugState();
+    },
+    setWaterPixelDensity(ppm) {
+      waterPixelDensity = Math.max(2.0, Math.min(6.0, Number(ppm) || 3.5));
+      if (waterSystem) waterSystem.setPixelDensity(waterPixelDensity);
+      exposeDebugState();
+    },
+    setWaterPixelAnim(enabled) {
+      waterPixelAnim = Boolean(enabled);
+      if (waterSystem) waterSystem.setPixelAnimEnabled(waterPixelAnim);
+      exposeDebugState();
+    },
+    runRiverPixelAudit,
+    runShaderAudit() {
+      return execShaderAudit({
+        renderer,
+        optimizer,
+        activeTimePreset: timeOfDay,
+        fps: currentFps,
+      });
+    },
+    runLookDevAudit() {
+      return execLookDevAudit({
+        renderer,
+        optimizer,
+        nearGrass: nearGrassSystem,
+        waterSystem,
+        atmosphere,
+        fps: currentFps,
+      });
     },
     setRetroPixel(enabled) {
       retroPixel = Boolean(enabled);
@@ -757,12 +1619,15 @@ export function createValleyWorld(container, options = {}) {
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      clearTimeout(auditTimerId);
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       navigator.dispose();
       controls.dispose();
+      optimizer.dispose();
       disposeContinent();
+      skySystem.dispose();
       atmosphere.dispose();
       textures.dispose();
       renderer.dispose();

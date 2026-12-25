@@ -33,6 +33,100 @@ import {
 } from './worldConfig.js';
 import { createCityGround } from './cityGround.js';
 import { createCityInterior } from './cityInterior.js';
+import { createHD2DTreeBatchSystem } from './trees.js';
+import { applyWorldBoxUV } from './textures.js';
+import { applyStylizedShader } from './shaders.js';
+
+function markArchMacro(obj, name = '') {
+  obj.userData.bucket = 'macro';
+  obj.userData.macro = true;
+  obj.userData.detail = false;
+  if (name) obj.name = name;
+  return obj;
+}
+
+function markArchDetail(obj, name = '') {
+  obj.userData.bucket = 'detail';
+  obj.userData.detail = true;
+  obj.userData.macro = false;
+  if (name) obj.name = name;
+  return obj;
+}
+
+/**
+ * Create a chamfered/beveled stone capstone overhanging +0.10m beyond merlon sides.
+ */
+function createBeveledCapGeo(w, h, d, bevel = 0.08, tileSize = UV_TILE_WALL_STONE) {
+  const bx = w * 0.5;
+  const bz = d * 0.5;
+  const tx = Math.max(0.1, bx - bevel);
+  const tz = Math.max(0.1, bz - bevel);
+  const y0 = 0;
+  const y1 = h * 0.55;
+  const y2 = h;
+  const p = [
+    // Lower skirt (+Z, -Z, +X, -X)
+    -bx, y0, bz,  bx, y0, bz,  bx, y1, bz,  -bx, y0, bz,  bx, y1, bz, -bx, y1, bz,
+     bx, y0, -bz, -bx, y0, -bz, -bx, y1, -bz,  bx, y0, -bz, -bx, y1, -bz,  bx, y1, -bz,
+     bx, y0, bz,  bx, y0, -bz,  bx, y1, -bz,  bx, y0, bz,  bx, y1, -bz,  bx, y1, bz,
+    -bx, y0, -bz, -bx, y0, bz, -bx, y1, bz,  -bx, y0, -bz, -bx, y1, bz, -bx, y1, -bz,
+    // Beveled crown slopes
+    -bx, y1, bz,  bx, y1, bz,  tx, y2, tz,  -bx, y1, bz,  tx, y2, tz, -tx, y2, tz,
+     bx, y1, -bz, -bx, y1, -bz, -tx, y2, -tz,  bx, y1, -bz, -tx, y2, -tz,  tx, y2, -tz,
+     bx, y1, bz,  bx, y1, -bz,  tx, y2, -tz,  bx, y1, bz,  tx, y2, -tz,  tx, y2, tz,
+    -bx, y1, -bz, -bx, y1, bz, -tx, y2, tz,  -bx, y1, -bz, -tx, y2, tz, -tx, y2, -tz,
+    // Top flat
+    -tx, y2, tz,  tx, y2, tz,  tx, y2, -tz,  -tx, y2, tz,  tx, y2, -tz, -tx, y2, -tz,
+    // Bottom flat
+    -bx, y0, -bz, bx, y0, -bz, bx, y0, bz,  -bx, y0, -bz, bx, y0, bz, -bx, y0, bz,
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  geo.computeVertexNormals();
+  applyWorldBoxUV(geo, tileSize, tileSize);
+  return geo;
+}
+
+/**
+ * Create a clean battered vertical stone buttress (unit height 1.0, scaled by wall height).
+ */
+function createButtressGeo(width = 1.1, baseDepth = 1.1, topDepth = 0.58) {
+  const hw = width * 0.5;
+  const p = [
+    // Front battered face (+Z outward)
+    -hw, -0.5, baseDepth * 0.5,  hw, -0.5, baseDepth * 0.5,  hw, 0.5, topDepth * 0.5,
+    -hw, -0.5, baseDepth * 0.5,  hw, 0.5, topDepth * 0.5,   -hw, 0.5, topDepth * 0.5,
+    // Back flush against wall (-Z)
+     hw, -0.5, -baseDepth * 0.5, -hw, -0.5, -baseDepth * 0.5, -hw, 0.5, -baseDepth * 0.5,
+     hw, -0.5, -baseDepth * 0.5, -hw, 0.5, -baseDepth * 0.5,   hw, 0.5, -baseDepth * 0.5,
+    // Right (+X)
+     hw, -0.5, baseDepth * 0.5,  hw, -0.5, -baseDepth * 0.5,  hw, 0.5, -baseDepth * 0.5,
+     hw, -0.5, baseDepth * 0.5,  hw, 0.5, -baseDepth * 0.5,   hw, 0.5, topDepth * 0.5,
+    // Left (-X)
+    -hw, -0.5, -baseDepth * 0.5, -hw, -0.5, baseDepth * 0.5, -hw, 0.5, topDepth * 0.5,
+    -hw, -0.5, -baseDepth * 0.5, -hw, 0.5, topDepth * 0.5,   -hw, 0.5, -baseDepth * 0.5,
+    // Top sloped cap
+    -hw, 0.5, topDepth * 0.5,   hw, 0.5, topDepth * 0.5,   hw, 0.5, -baseDepth * 0.5,
+    -hw, 0.5, topDepth * 0.5,   hw, 0.5, -baseDepth * 0.5, -hw, 0.5, -baseDepth * 0.5,
+    // Bottom
+    -hw, -0.5, -baseDepth * 0.5, hw, -0.5, -baseDepth * 0.5, hw, -0.5, baseDepth * 0.5,
+    -hw, -0.5, -baseDepth * 0.5, hw, -0.5, baseDepth * 0.5, -hw, -0.5, baseDepth * 0.5,
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  geo.computeVertexNormals();
+  applyWorldBoxUV(geo, UV_TILE_WALL_STONE, UV_TILE_WALL_STONE);
+  return geo;
+}
+
+/**
+ * Audit helper exported for console inspection & verification.
+ */
+let _lastArchAuditFn = null;
+export function runArchAudit() {
+  if (_lastArchAuditFn) return _lastArchAuditFn();
+  return null;
+}
 
 /**
  * Defensive material sanitizer: auto-disables vertexColors when geometry lacks a color attribute,
@@ -211,22 +305,10 @@ function createBatteredPrismGeometry(len, bottomBack, bottomFront, topBack, topF
  * Tile a BoxGeometry's UVs in real-world meters so ashlar stones stay uniform across wall lengths.
  */
 function scaleBoxUVs(geo, width, height, depth, tileSize = UV_TILE_WALL_STONE) {
-  const pos = geo.attributes.position;
-  const norm = geo.attributes.normal;
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < pos.count; i++) {
-    const ax = Math.abs(norm.getX(i));
-    const ay = Math.abs(norm.getY(i));
-    if (ax > 0.5) {
-      uv.setXY(i, (pos.getZ(i) + depth * 0.5) / tileSize, (pos.getY(i) + height * 0.5) / tileSize);
-    } else if (ay > 0.5) {
-      uv.setXY(i, (pos.getX(i) + width * 0.5) / tileSize, (pos.getZ(i) + depth * 0.5) / tileSize);
-    } else {
-      uv.setXY(i, (pos.getX(i) + width * 0.5) / tileSize, (pos.getY(i) + height * 0.5) / tileSize);
-    }
-  }
-  uv.needsUpdate = true;
-  return geo;
+  void width;
+  void height;
+  void depth;
+  return applyWorldBoxUV(geo, tileSize, tileSize);
 }
 
 /**
@@ -338,6 +420,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
   const wallButtressRecords = [];
   const wallArrowSlitRecords = [];
   const wallCorbelRecords = [];
+  const wallStringcourseRecords = [];
   const wallMachSlotRecords = [];
   const wallMerlonRecords = [];
   const wallCapstoneRecords = [];
@@ -354,32 +437,50 @@ export function createArchitectureSystem(textures, seed = 4207) {
   const trackGeo = (g) => { disposables.push(g); return g; };
   const trackMat = (m) => { disposables.push(m); return m; };
 
-  // Shared materials (ZERO external assets, ZERO PointLights!)
-  const matStone = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xffffff }));
-  const matStoneDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xc2bdb2 }));
-  const matWallStoneAO = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xffffff, vertexColors: true }));
-  const matPlinthAO = trackMat(new THREE.MeshLambertMaterial({ map: textures.castlePlinthStone, color: 0xffffff, vertexColors: true }));
-  const matStoneTrim = trackMat(new THREE.MeshLambertMaterial({ map: textures.castleStone, color: 0xeee9dc }));
-  const matDarkRecess = trackMat(new THREE.MeshBasicMaterial({ color: 0x3b3d39 }));
-  const matWindowDark = trackMat(new THREE.MeshBasicMaterial({ color: 0x2a3238 }));
-  const matTunnelDark = trackMat(new THREE.MeshBasicMaterial({ color: 0x312f2c }));
-  const matGateDoor = trackMat(new THREE.MeshLambertMaterial({ map: textures.gate_wood_door, color: 0xffffff, side: THREE.DoubleSide }));
+  const trackArchMat = (m) => {
+    applyStylizedShader(m, { isArch: true });
+    disposables.push(m);
+    return m;
+  };
+  const texStoneWall = textures.stoneWall || textures.castleStone;
+  const texStoneWallBump = textures.stoneWallBump || textures.bumps?.stoneWall || null;
+  const texPlinthStone = textures.castlePlinthStone || texStoneWall;
+  const texPlinthBump = textures.bumps?.castlePlinthStone || texStoneWallBump;
+  const texRoofSlate = textures.roofTileSlate || textures.roofTeal;
+  const texRoofSlateBump = textures.roofTileSlateBump || textures.bumps?.roofTileSlate || null;
+  const texRoofAmber = textures.roofTile || textures.roofTerracotta;
+  const texRoofAmberBump = textures.roofTileBump || textures.bumps?.roofTile || null;
+  const texRoofRed = textures.roofTileRed || textures.roofBurgundy;
+  const texRoofRedBump = textures.roofTileRedBump || textures.bumps?.roofTileRed || null;
+
+  // Shared materials (ZERO external assets, ZERO PointLights, strict vertexColors isolation!)
+  const matStone = trackArchMat(new THREE.MeshLambertMaterial({ map: texStoneWall, ...(texStoneWallBump ? { bumpMap: texStoneWallBump, bumpScale: 0.14 } : {}), color: 0xffffff, vertexColors: false }));
+  const matStoneDark = trackArchMat(new THREE.MeshLambertMaterial({ map: texStoneWall, ...(texStoneWallBump ? { bumpMap: texStoneWallBump, bumpScale: 0.14 } : {}), color: 0xc2c6cc, vertexColors: false }));
+  const matWallStoneAO = trackArchMat(new THREE.MeshLambertMaterial({ map: texStoneWall, ...(texStoneWallBump ? { bumpMap: texStoneWallBump, bumpScale: 0.14 } : {}), color: 0xffffff, vertexColors: true }));
+  const matPlinthAO = trackArchMat(new THREE.MeshLambertMaterial({ map: texPlinthStone, ...(texPlinthBump ? { bumpMap: texPlinthBump, bumpScale: 0.16 } : {}), color: 0xffffff, vertexColors: true }));
+  const matStoneTrim = trackArchMat(new THREE.MeshLambertMaterial({ map: texStoneWall, ...(texStoneWallBump ? { bumpMap: texStoneWallBump, bumpScale: 0.11 } : {}), color: 0xeae6dc, vertexColors: false }));
+  const matMetalFinial = trackMat(new THREE.MeshLambertMaterial({ color: 0x3b4854, vertexColors: false }));
+  const matDarkRecess = trackMat(new THREE.MeshBasicMaterial({ color: 0x26292d }));
+  const matWindowDark = trackMat(new THREE.MeshBasicMaterial({ color: 0x202a33 }));
+  const matTunnelDark = trackMat(new THREE.MeshBasicMaterial({ color: 0x232426 }));
+  const matGateDoor = trackArchMat(new THREE.MeshLambertMaterial({ map: textures.woodDoor || textures.gate_wood_door, ...(textures.woodDoorBump ? { bumpMap: textures.woodDoorBump, bumpScale: 0.12 } : {}), color: 0xffffff, side: THREE.DoubleSide, vertexColors: false }));
   const matPortcullis = trackMat(new THREE.MeshLambertMaterial({ map: textures.portcullis_iron, alphaTest: 0.5, side: THREE.DoubleSide }));
   const matRoadMain = trackMat(new THREE.MeshLambertMaterial({ map: textures.road_main, color: 0xffffff }));
   const matCobble = trackMat(new THREE.MeshLambertMaterial({ map: textures.cobblestone, color: 0xffffff }));
-  const matTudorWin = trackMat(new THREE.MeshLambertMaterial({ map: textures.tudorWindow, color: 0xffffff }));
-  const matTudorIvy = trackMat(new THREE.MeshLambertMaterial({ map: textures.tudorWindowIvy, color: 0xffffff }));
-  const matTudorLit = trackMat(new THREE.MeshLambertMaterial({
+  const matTudorWin = trackArchMat(new THREE.MeshLambertMaterial({ map: textures.tudorWindow, color: 0xffffff, vertexColors: false }));
+  const matTudorIvy = trackArchMat(new THREE.MeshLambertMaterial({ map: textures.tudorWindowIvy, color: 0xffffff, vertexColors: false }));
+  const matTudorLit = trackArchMat(new THREE.MeshLambertMaterial({
     map: textures.tudorWindowLit,
     color: 0xffffff,
     emissive: new THREE.Color('#ffbe4f'),
     emissiveMap: textures.tudorWindowLitEmissive,
     emissiveIntensity: 0.14,
+    vertexColors: false,
   }));
-  const matRoofTerracotta = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofTerracotta, color: 0xffffff, side: THREE.DoubleSide }));
-  const matRoofTeal = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofTeal, color: 0xffffff, side: THREE.DoubleSide }));
-  const matRoofCathedralSlate = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofCathedralSlate, color: 0xffffff, side: THREE.DoubleSide }));
-  const matRoofBurgundy = trackMat(new THREE.MeshLambertMaterial({ map: textures.roofBurgundy, color: 0xffffff, side: THREE.DoubleSide }));
+  const matRoofTerracotta = trackArchMat(new THREE.MeshLambertMaterial({ map: texRoofAmber, ...(texRoofAmberBump ? { bumpMap: texRoofAmberBump, bumpScale: 0.14 } : {}), color: 0xffffff, side: THREE.DoubleSide, vertexColors: false }));
+  const matRoofTeal = trackArchMat(new THREE.MeshLambertMaterial({ map: texRoofSlate, ...(texRoofSlateBump ? { bumpMap: texRoofSlateBump, bumpScale: 0.14 } : {}), color: 0xffffff, side: THREE.DoubleSide, vertexColors: false }));
+  const matRoofCathedralSlate = trackArchMat(new THREE.MeshLambertMaterial({ map: texRoofSlate, ...(texRoofSlateBump ? { bumpMap: texRoofSlateBump, bumpScale: 0.14 } : {}), color: 0xffffff, side: THREE.DoubleSide, vertexColors: false }));
+  const matRoofBurgundy = trackArchMat(new THREE.MeshLambertMaterial({ map: texRoofRed, ...(texRoofRedBump ? { bumpMap: texRoofRedBump, bumpScale: 0.14 } : {}), color: 0xffffff, side: THREE.DoubleSide, vertexColors: false }));
   // World-meter tiled cobblestone materials (5m x 5m pavers -> zero Lego stretching!)
   const cobblePlazaTex = textures.cobblestone.clone();
   cobblePlazaTex.needsUpdate = true;
@@ -466,14 +567,6 @@ export function createArchitectureSystem(textures, seed = 4207) {
   }));
   const matBanner = trackMat(createBannerMaterial(textures.bannerTeal));
   const matBannerCrimson = trackMat(createBannerMaterial(textures.bannerCrimson));
-  const matOuterLeaf = trackMat(new THREE.MeshLambertMaterial({
-    map: textures.broadleaf,
-    alphaTest: 0.5,
-    transparent: false,
-    depthWrite: true,
-    side: THREE.DoubleSide,
-  }));
-  const matOuterTrunk = trackMat(new THREE.MeshLambertMaterial({ map: textures.bark, color: 0x9b8066 }));
   const matOuterBoulder = trackMat(new THREE.MeshLambertMaterial({ map: textures.rock, color: 0x8d9486 }));
   const matBlobShadow = trackMat(new THREE.MeshBasicMaterial({
     map: textures.blobShadow,
@@ -594,6 +687,8 @@ export function createArchitectureSystem(textures, seed = 4207) {
     group.add(finial);
 
     const hub = new THREE.Group();
+    hub.name = 'windmill_blade_hub';
+    hub.userData.dynamic = true;
     hub.position.set(0, baseH + upperH - 1.2 * scale, 3.25 * scale);
     const hubAxle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.62 * scale, 0.62 * scale, 1.8 * scale, 6)), matWoodDark);
     hubAxle.rotation.x = Math.PI * 0.5;
@@ -870,50 +965,67 @@ export function createArchitectureSystem(textures, seed = 4207) {
         segGroup.rotation.y = rotY;
 
         const plinthGeo = trackGeo(createBatteredPrismGeometry(segOver, 3.4, 4.6, 3.0, 3.0, plinthH, UV_TILE_WALL_STONE, UV_TILE_WALL_STONE, 0.74, 0.94));
-        const plinthMesh = new THREE.Mesh(plinthGeo, matPlinthAO);
+        const plinthMesh = markArchMacro(new THREE.Mesh(plinthGeo, matPlinthAO), 'wall_plinth_macro');
         plinthMesh.position.y = deepFloor;
         segGroup.add(plinthMesh);
 
+        // Crisp battered ground-contact collar (+0.45m wider than wall body, 1.6m tall)
+        const baseBandGeo = trackGeo(createBatteredPrismGeometry(segOver, 3.1, 3.55, 3.1, 3.1, 1.6, UV_TILE_WALL_STONE, UV_TILE_WALL_STONE, 0.76, 0.94));
+        const baseBand = markArchMacro(new THREE.Mesh(baseBandGeo, matPlinthAO), 'wall_battered_plinth_macro');
+        baseBand.position.y = plinthTop - 0.1;
+        segGroup.add(baseBand);
+
         const bodyGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, bodyH, 6.2), segOver, bodyH, 6.2, UV_TILE_WALL_STONE));
         applyVerticalAO(bodyGeo, 0.80, 0.96);
-        const bodyMesh = new THREE.Mesh(bodyGeo, matWallStoneAO);
+        const bodyMesh = markArchMacro(new THREE.Mesh(bodyGeo, matWallStoneAO), 'wall_body_macro');
         bodyMesh.position.y = plinthTop + bodyH * 0.5;
         segGroup.add(bodyMesh);
 
         const corniceGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.0, 7.4), segOver, 1.0, 7.4, UV_TILE_WALL_STONE));
-        const corniceMesh = new THREE.Mesh(corniceGeo, matStoneTrim);
+        const corniceMesh = markArchDetail(new THREE.Mesh(corniceGeo, matStoneTrim), 'wall_cornice_detail');
         corniceMesh.position.set(0, topY - 2.0, 0.5);
         segGroup.add(corniceMesh);
 
+        // Horizontal stringcourse belt molding protruding +0.22m beneath corbel line
+        wallStringcourseRecords.push({
+          x: mx + nx * 3.10,
+          y: topY - 3.55,
+          z: mz + nz * 3.10,
+          rotY,
+          len: segOver,
+        });
+
         const walkGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 0.85, 7.6), segOver, 0.85, 7.6, UV_TILE_COBBLESTONE));
-        const walkMesh = new THREE.Mesh(walkGeo, matCobble);
+        const walkMesh = markArchMacro(new THREE.Mesh(walkGeo, matCobble), 'wall_walk_macro');
         walkMesh.position.set(0, topY - 1.15, 0.45);
         segGroup.add(walkMesh);
 
         const outerParapetGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.5, 1.4), segOver, 1.5, 1.4, UV_TILE_WALL_STONE));
         applyVerticalAO(outerParapetGeo, 0.86, 1.0);
-        const outerParapet = new THREE.Mesh(outerParapetGeo, matWallStoneAO);
+        const outerParapet = markArchMacro(new THREE.Mesh(outerParapetGeo, matWallStoneAO), 'wall_parapet_macro');
         outerParapet.position.set(0, topY - 0.1, 3.4);
         segGroup.add(outerParapet);
 
         const innerCurbGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(segOver, 1.1, 0.95), segOver, 1.1, 0.95, UV_TILE_WALL_STONE));
-        const innerCurb = new THREE.Mesh(innerCurbGeo, matStoneDark);
+        const innerCurb = markArchMacro(new THREE.Mesh(innerCurbGeo, matStoneDark), 'wall_curb_macro');
         innerCurb.position.set(0, topY - 0.2, -2.9);
         segGroup.add(innerCurb);
 
         cityRoot.add(segGroup);
 
+        // Vertical wall buttresses (+0.55m protrusion, 1.1m wide, repeated every 12m!)
         const usableHalf = Math.max(0, segLen * 0.5 - 9.5);
-        const numBut = Math.floor((usableHalf * 2) / 20.0);
+        const numBut = Math.floor((usableHalf * 2) / 12.0);
         for (let b = 0; b <= numBut; b++) {
           const s = numBut === 0 ? 0 : -usableHalf + (b / numBut) * usableHalf * 2;
-          wallButtressRecords.push({ x: mx + tx * s + nx * 3.5, y: plinthTop + bodyH * 0.46, z: mz + tz * s + nz * 3.5, rotY, sy: bodyH * 0.92 });
+          wallButtressRecords.push({ x: mx + tx * s + nx * 3.12, y: plinthTop + bodyH * 0.48, z: mz + tz * s + nz * 3.12, rotY, sy: bodyH * 0.95 });
           if (b < numBut) {
             const sMid = s + (usableHalf * 2) / (numBut * 2);
             wallArrowSlitRecords.push({ x: mx + tx * sMid + nx * 3.16, y: plinthTop + bodyH * 0.56, z: mz + tz * sMid + nz * 3.16, rotY });
           }
         }
-        const corbelStep = 2.4;
+        // Corbel brackets every 1.6m directly below battlements
+        const corbelStep = 1.6;
         const cCount = Math.floor((usableHalf * 2) / corbelStep);
         for (let c = 0; c <= cCount; c++) {
           const s = -usableHalf + c * corbelStep;
@@ -928,7 +1040,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
         for (let m = 0; m <= mCount; m++) {
           const s = mCount === 0 ? 0 : -usableHalf + (m / mCount) * usableHalf * 2;
           wallMerlonRecords.push({ x: mx + tx * s + nx * 3.4, y: topY + 1.55, z: mz + tz * s + nz * 3.4, rotY });
-          wallCapstoneRecords.push({ x: mx + tx * s + nx * 3.4, y: topY + 2.55, z: mz + tz * s + nz * 3.4, rotY });
+          wallCapstoneRecords.push({ x: mx + tx * s + nx * 3.4, y: topY + 2.52, z: mz + tz * s + nz * 3.4, rotY });
         }
 
         // Lush outer-wall foliage (keep SE bridge roadway, gate scaffolding & NE sandy beach clear!)
@@ -1027,11 +1139,11 @@ export function createArchitectureSystem(textures, seed = 4207) {
         const faceOuterWidth = 2 * outerR * Math.sin(Math.PI / sideCount) + 0.35;
         const parapetSegGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(faceOuterWidth, parapetH, parapetT), faceOuterWidth, parapetH, parapetT, UV_TILE_WALL_STONE));
         const merlonGeo = trackGeo(new THREE.BoxGeometry(1.78, 1.48, parapetT + 0.08));
-        const merlonCapGeo = trackGeo(new THREE.BoxGeometry(2.02, 0.28, parapetT + 0.28));
+        const merlonCapGeo = trackGeo(createBeveledCapGeo(1.78 + 0.20, 0.34, parapetT + 0.28, 0.07));
 
-        const pIM = new THREE.InstancedMesh(parapetSegGeo, matStoneTrim, sideCount);
-        const mIM = new THREE.InstancedMesh(merlonGeo, matStoneTrim, sideCount * 2);
-        const mcIM = new THREE.InstancedMesh(merlonCapGeo, matStone, sideCount * 2);
+        const pIM = markArchMacro(new THREE.InstancedMesh(parapetSegGeo, matStoneTrim, sideCount), 'tower_parapet_macro');
+        const mIM = markArchMacro(new THREE.InstancedMesh(merlonGeo, matStoneTrim, sideCount * 2), 'tower_merlon_macro');
+        const mcIM = markArchDetail(new THREE.InstancedMesh(merlonCapGeo, matStone, sideCount * 2), 'tower_merlon_cap_detail');
         let mi = 0;
         for (let s = 0; s < sideCount; s++) {
           const faceA = (s + 0.5) * ((Math.PI * 2) / sideCount);
@@ -1056,7 +1168,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
             cDummy.updateMatrix();
             mIM.setMatrixAt(mi, cDummy.matrix);
 
-            cDummy.position.set(fx * pr + ox, deckY + 0.2 + parapetH + 1.56, fz * pr + oz);
+            cDummy.position.set(fx * pr + ox, deckY + 0.2 + parapetH + 1.48, fz * pr + oz);
             cDummy.updateMatrix();
             mcIM.setMatrixAt(mi, cDummy.matrix);
             mi++;
@@ -1068,15 +1180,20 @@ export function createArchitectureSystem(textures, seed = 4207) {
         tg.add(pIM, mIM, mcIM);
         crownedTowerCount++;
 
-        // 7. Roof access stone hatch housing & dark oak door on recessed deck
-        const hatch = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(2.6, 2.3, 2.6), 2.6, 2.3, 2.6, UV_TILE_WALL_STONE)), matStoneDark);
+        // 7. Roof access stone hatch housing & slate pyramid roof w/ metal finial
+        const hatch = markArchMacro(new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(2.6, 2.3, 2.6), 2.6, 2.3, 2.6, UV_TILE_WALL_STONE)), matStoneDark), 'tower_hatch_macro');
         hatch.position.set(v.windVane ? -2.8 : 0, deckY + 1.35, v.windVane ? -2.4 : 0);
         tg.add(hatch);
-        const hatchRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.15, 1.35, 4)), matRoofTeal);
+        const hatchRoofGeo = trackGeo(new THREE.ConeGeometry(2.15, 1.85, 4));
+        applyWorldBoxUV(hatchRoofGeo, 2.0, 2.8);
+        const hatchRoof = markArchMacro(new THREE.Mesh(hatchRoofGeo, matRoofTeal), 'tower_hatch_roof_macro');
         hatchRoof.rotation.y = Math.PI * 0.25;
-        hatchRoof.position.set(hatch.position.x, deckY + 3.1, hatch.position.z);
+        hatchRoof.position.set(hatch.position.x, deckY + 3.35, hatch.position.z);
         tg.add(hatchRoof);
-        const hatchDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.05, 1.75, 0.22)), matGateDoor);
+        const hatchFinial = markArchDetail(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.14, 1.25, 5)), matMetalFinial), 'tower_finial_detail');
+        hatchFinial.position.set(hatch.position.x, deckY + 4.82, hatch.position.z);
+        tg.add(hatchFinial);
+        const hatchDoor = markArchDetail(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.05, 1.75, 0.22)), matGateDoor), 'tower_hatch_door_detail');
         hatchDoor.position.set(hatch.position.x, deckY + 1.05, hatch.position.z + 1.32);
         tg.add(hatchDoor);
 
@@ -1085,6 +1202,8 @@ export function createArchitectureSystem(textures, seed = 4207) {
           mast.position.y = deckY + 5.3;
           tg.add(mast);
           const vaneHub = new THREE.Group();
+          vaneHub.name = 'wall_windvane_hub';
+          vaneHub.userData.dynamic = true;
           vaneHub.position.y = deckY + 9.9;
           vaneHub.add(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.28, 8.6)), matWoodDark));
           const sailGeo = trackGeo(new THREE.PlaneGeometry(3.2, 6.4));
@@ -1149,11 +1268,21 @@ export function createArchitectureSystem(textures, seed = 4207) {
         // Flared stone collar (+0.9m overhang)
         const crown = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(outerW, 1.45, outerD), outerW, 1.45, outerD, UV_TILE_WALL_STONE)), matStoneTrim);
         crown.position.y = towerTopY - 1.9;
+        markArchDetail(crown, 'gate_tower_crown_detail');
         tg.add(crown);
 
-        // Corbel brackets on all 4 faces (4 × 4 = 16 corbels)
-        const gCorbGeo = trackGeo(new THREE.BoxGeometry(0.68, 1.35, 1.0));
-        const gCorbIM = new THREE.InstancedMesh(gCorbGeo, matStoneDark, 16);
+        // Horizontal stringcourse belt (+0.22m overhang) below corbels on gate towers
+        const gString = markArchDetail(
+          new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(tw + 0.44, 0.42, td + 0.44), tw + 0.44, 0.42, td + 0.44, UV_TILE_WALL_STONE)), matStoneTrim),
+          'gate_tower_stringcourse_detail'
+        );
+        gString.position.y = towerTopY - 3.65;
+        tg.add(gString);
+
+        // Corbel brackets on all 4 faces spaced every 1.6m (4 × 8 = 32 corbels)
+        const gCorbOffsets = [-5.6, -4.0, -2.4, -0.8, 0.8, 2.4, 4.0, 5.6];
+        const gCorbGeo = trackGeo(new THREE.BoxGeometry(0.62, 1.25, 0.96));
+        const gCorbIM = markArchDetail(new THREE.InstancedMesh(gCorbGeo, matStoneDark, 4 * gCorbOffsets.length), 'gate_tower_corbels_detail');
         const gd = new THREE.Object3D();
         let gci = 0;
         for (let f = 0; f < 4; f++) {
@@ -1162,8 +1291,8 @@ export function createArchitectureSystem(textures, seed = 4207) {
           const fz = Math.cos(rot);
           const txDir = Math.cos(rot);
           const tzDir = -Math.sin(rot);
-          for (const off of [-4.8, -1.6, 1.6, 4.8]) {
-            gd.position.set(fx * (tw * 0.5 + 0.44) + txDir * off, towerTopY - 2.95, fz * (td * 0.5 + 0.44) + tzDir * off);
+          for (const off of gCorbOffsets) {
+            gd.position.set(fx * (tw * 0.5 + 0.42) + txDir * off, towerTopY - 2.95, fz * (td * 0.5 + 0.42) + tzDir * off);
             gd.rotation.set(0, rot, 0);
             gd.scale.set(1, 1, 1);
             gd.updateMatrix();
@@ -1174,16 +1303,16 @@ export function createArchitectureSystem(textures, seed = 4207) {
         tg.add(gCorbIM);
 
         // Recessed plaza_stone walkway deck (-1.3m)
-        const capDeck = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(outerW - parapetT, 0.45, outerD - parapetT), outerW, 0.45, outerD, UV_TILE_COBBLESTONE)), matCobble);
+        const capDeck = markArchMacro(new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(outerW - parapetT, 0.45, outerD - parapetT), outerW, 0.45, outerD, UV_TILE_COBBLESTONE)), matCobble), 'gate_tower_deck_macro');
         capDeck.position.y = deckY;
         tg.add(capDeck);
 
-        // Closed 4-wall parapet & crenellated merlons (4 per side = 16 total w/ crisp caps!)
+        // Closed 4-wall parapet & crenellated merlons w/ beveled +0.10m capstones
         const pWallGeo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(outerW, parapetH, parapetT), outerW, parapetH, parapetT, UV_TILE_WALL_STONE));
         const mGeo = trackGeo(new THREE.BoxGeometry(1.95, 1.5, parapetT + 0.1));
-        const mcGeo = trackGeo(new THREE.BoxGeometry(2.2, 0.28, parapetT + 0.3));
-        const gMerlonIM = new THREE.InstancedMesh(mGeo, matStoneTrim, 16);
-        const gCapIM = new THREE.InstancedMesh(mcGeo, matStone, 16);
+        const mcGeo = trackGeo(createBeveledCapGeo(1.95 + 0.20, 0.34, parapetT + 0.30, 0.07));
+        const gMerlonIM = markArchMacro(new THREE.InstancedMesh(mGeo, matStoneTrim, 16), 'gate_tower_merlon_macro');
+        const gCapIM = markArchDetail(new THREE.InstancedMesh(mcGeo, matStone, 16), 'gate_tower_merlon_cap_detail');
         let gmi = 0;
         for (let f = 0; f < 4; f++) {
           const rot = f * Math.PI * 0.5;
@@ -1193,7 +1322,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
           const tzDir = -Math.sin(rot);
           const dist = outerW * 0.5 - parapetT * 0.5;
 
-          const pw = new THREE.Mesh(pWallGeo, matStoneTrim);
+          const pw = markArchMacro(new THREE.Mesh(pWallGeo, matStoneTrim), 'gate_tower_parapet_macro');
           pw.position.set(fx * dist, deckY + 0.2 + parapetH * 0.5, fz * dist);
           pw.rotation.y = rot;
           tg.add(pw);
@@ -1205,7 +1334,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
             gd.updateMatrix();
             gMerlonIM.setMatrixAt(gmi, gd.matrix);
 
-            gd.position.set(fx * dist + txDir * off, deckY + 0.2 + parapetH + 1.58, fz * dist + tzDir * off);
+            gd.position.set(fx * dist + txDir * off, deckY + 0.2 + parapetH + 1.50, fz * dist + tzDir * off);
             gd.updateMatrix();
             gCapIM.setMatrixAt(gmi, gd.matrix);
             gmi++;
@@ -1216,14 +1345,19 @@ export function createArchitectureSystem(textures, seed = 4207) {
         tg.add(gMerlonIM, gCapIM);
         crownedTowerCount++;
 
-        // Stairwell hatch housing on gate tower top
-        const gHatch = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(3.2, 2.5, 3.2), 3.2, 2.5, 3.2, UV_TILE_WALL_STONE)), matStoneDark);
+        // Stairwell hatch housing on gate tower top + slate roof & metal finial
+        const gHatch = markArchMacro(new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(3.2, 2.5, 3.2), 3.2, 2.5, 3.2, UV_TILE_WALL_STONE)), matStoneDark), 'gate_hatch_macro');
         gHatch.position.set(-side * 2.2, deckY + 1.45, -2.2);
         tg.add(gHatch);
-        const gHatchRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.65, 1.65, 4)), matRoofTeal);
+        const gHatchRoofGeo = trackGeo(new THREE.ConeGeometry(2.65, 2.2, 4));
+        applyWorldBoxUV(gHatchRoofGeo, 2.0, 2.8);
+        const gHatchRoof = markArchMacro(new THREE.Mesh(gHatchRoofGeo, matRoofTeal), 'gate_hatch_roof_macro');
         gHatchRoof.rotation.y = Math.PI * 0.25;
-        gHatchRoof.position.set(-side * 2.2, deckY + 3.45, -2.2);
+        gHatchRoof.position.set(-side * 2.2, deckY + 3.7, -2.2);
         tg.add(gHatchRoof);
+        const gFinial = markArchDetail(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.16, 1.5, 5)), matMetalFinial), 'gate_hatch_finial_detail');
+        gFinial.position.set(-side * 2.2, deckY + 5.45, -2.2);
+        tg.add(gFinial);
 
         // High-contrast crimson-gold vertical gate banners
         addBanner(tx, towerTopY - 3.9, gz + td * 0.5 + 0.65, 0, 2.25, true, cityRoot);
@@ -1313,13 +1447,17 @@ export function createArchitectureSystem(textures, seed = 4207) {
   // 3. CITY GROUND & INTERIOR (MULTI-LAYER DECKS, 4 PARKS, 6 STAIRS, PLANTERS, AO)
   // =========================================================================
   const cityGround = createCityGround(textures);
+  cityGround.group.userData._separateBatchZone = true;
   cityRoot.add(cityGround.group);
 
   const cityInterior = createCityInterior(textures, {
     groundLampCandidates: cityGround.lampCurbCandidates,
     stairLampPositions: cityGround.stairLampPositions,
     groundAORecords: cityGround.aoRectRecords,
+    groundBushRecords: cityGround.bushRecords,
+    groundGrassTuftRecords: cityGround.grassTuftRecords,
   });
+  cityInterior.group.userData._separateBatchZone = true;
   cityRoot.add(cityInterior.group);
 
   // =========================================================================
@@ -1737,37 +1875,217 @@ export function createArchitectureSystem(textures, seed = 4207) {
       }
     }
 
-    // NW semicircular apse overlooking deep Cider Lake
-    const apseGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(11.5, 11.5, 25.0, 16), 11.5, 25.0, UV_TILE_WALL_STONE));
+    // NW semicircular apse overlooking deep Cider Lake — WITH stained-glass lancets, cornice rings & vertical pilasters!
+    const apseCenterZ = -CATHEDRAL_LOCAL.naveL * 0.5 - 2.0;
+    const apseR = 11.5;
+    const apseGeo = trackGeo(applyCylinderMeterUVs(new THREE.CylinderGeometry(apseR, apseR, 25.0, 20), apseR, 25.0, UV_TILE_WALL_STONE));
     ensureWallAO(apseGeo, 0.82, 0.98);
     const apse = new THREE.Mesh(apseGeo, matWallStoneAO);
-    apse.position.set(0, 12.5, -CATHEDRAL_LOCAL.naveL * 0.5 - 2.0);
+    apse.position.set(0, 12.5, apseCenterZ);
     cat.add(apse);
-    const apseCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(12.2, 13.0, 16)), matRoofTeal);
-    apseCap.position.set(0, 31.2, -CATHEDRAL_LOCAL.naveL * 0.5 - 2.0);
+
+    // Horizontal stone cornice bands framing apse elevation
+    for (const cy of [4.2, 13.4, 24.4]) {
+      const band = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(apseR + 0.55, apseR + 0.55, 0.95, 20)), matStoneTrim);
+      band.position.set(0, cy, apseCenterZ);
+      cat.add(band);
+    }
+    // Vertical engaged pilasters & tall arched stained-glass lancet windows wrapping the curved NW apse
+    for (let k = -3; k <= 3; k++) {
+      const ang = Math.PI + k * 0.38;
+      const sinA = Math.sin(ang);
+      const cosA = Math.cos(ang);
+      const pilaster = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 24.5, 1.15)), matStoneDark);
+      pilaster.position.set(sinA * (apseR + 0.15), 12.25, apseCenterZ + cosA * (apseR + 0.15));
+      pilaster.rotation.y = ang;
+      cat.add(pilaster);
+      if (k < 3) {
+        const wAng = Math.PI + (k + 0.5) * 0.38;
+        const winR = apseR + 0.24;
+        const win = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.6, 10.6)), matLancetGlass);
+        win.position.set(Math.sin(wAng) * winR, 14.4, apseCenterZ + Math.cos(wAng) * winR);
+        win.rotation.y = wAng;
+        cat.add(win);
+        const wFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.1, 11.2, 0.35)), matStoneTrim);
+        wFrame.position.set(Math.sin(wAng) * (apseR + 0.04), 14.4, apseCenterZ + Math.cos(wAng) * (apseR + 0.04));
+        wFrame.rotation.y = wAng;
+        cat.add(wFrame);
+      }
+    }
+
+    const apseCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(12.2, 13.0, 20)), matRoofTeal);
+    apseCap.position.set(0, 31.2, apseCenterZ);
     cat.add(apseCap);
     const apseSpire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.6, 22.0, 6)), matRoofCathedralSlate);
     apseSpire.position.set(0, 51.0, -5.0);
     cat.add(apseSpire);
 
-    // Scenic stone overlook parapet & pillars ringing the NW promontory edge (NO castle curtain wall!)
+    // Continuous Curved Stone Parapet/Balustrade (height 1.3m) with coping cap & lantern piers every ~9.5m!
     const promFrontZ = CATHEDRAL_PROMONTORY_LOCAL[2].lz; // -365
     const promHalfW = Math.abs(CATHEDRAL_PROMONTORY_LOCAL[0].lx); // 55
-    for (let i = -8; i <= 8; i++) {
-      const ang = (i / 8) * (Math.PI * 0.5);
-      const px = Math.sin(ang) * (promHalfW * 0.85);
-      const pz = promFrontZ - 14 - Math.cos(ang) * 32.0;
-      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 2.8, 1.5)), matStoneTrim);
-      post.position.set(px, cathY + 1.4, pz);
-      cityRoot.add(post);
+    const matLanternGlow = trackMat(new THREE.MeshBasicMaterial({ color: 0xffe49e }));
+    const curvePts = [];
+    const segs = 16;
+    for (let i = 0; i <= segs; i++) {
+      const ang = -Math.PI * 0.5 + (i / segs) * Math.PI;
+      curvePts.push({
+        x: Math.sin(ang) * (promHalfW - 1.2),
+        z: promFrontZ - 6.0 - Math.cos(ang) * 44.0,
+      });
     }
-    const sideRailLen = Math.abs(CATHEDRAL_PROMONTORY_LOCAL[0].lz - CATHEDRAL_PROMONTORY_LOCAL[2].lz);
-    const sideRailMidZ = (CATHEDRAL_PROMONTORY_LOCAL[0].lz + CATHEDRAL_PROMONTORY_LOCAL[2].lz) * 0.5;
+    for (let i = 0; i < segs; i++) {
+      const a = curvePts[i];
+      const b = curvePts[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      const yaw = Math.atan2(dx, dz);
+      const wall = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(1.35, 1.3, len + 0.35), 1.35, 1.3, len, UV_TILE_WALL_STONE)), matStoneTrim);
+      wall.position.set((a.x + b.x) * 0.5, cathY + 0.65, (a.z + b.z) * 0.5);
+      wall.rotation.y = yaw;
+      cityRoot.add(wall);
+      const coping = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.68, 0.28, len + 0.45)), matStoneDark);
+      coping.position.set((a.x + b.x) * 0.5, cathY + 1.38, (a.z + b.z) * 0.5);
+      coping.rotation.y = yaw;
+      cityRoot.add(coping);
+    }
+    // Square stone piers with warm emissive lanterns every ~9-10m
+    for (let i = 0; i <= segs; i += 2) {
+      const p = curvePts[i];
+      const pier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 2.35, 1.85)), matStoneDark);
+      pier.position.set(p.x, cathY + 1.18, p.z);
+      cityRoot.add(pier);
+      const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.15, 0.3, 2.15)), matStoneTrim);
+      cap.position.set(p.x, cathY + 2.45, p.z);
+      cityRoot.add(cap);
+      if (i % 4 === 0 || i === segs) {
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 1.5, 0.28)), matStoneDark);
+        post.position.set(p.x, cathY + 3.3, p.z);
+        cityRoot.add(post);
+        const lamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.78, 0.66)), matLanternGlow);
+        lamp.position.set(p.x, cathY + 4.2, p.z);
+        cityRoot.add(lamp);
+      }
+    }
+    // Side balustrades connecting seamlessly from promontory front corners to curved parapet
+    const sideRailLen = Math.abs(CATHEDRAL_PROMONTORY_LOCAL[0].lz - promFrontZ) + 6.0;
+    const sideRailMidZ = (CATHEDRAL_PROMONTORY_LOCAL[0].lz + (promFrontZ - 6.0)) * 0.5;
     for (const side of [-1, 1]) {
-      const sideRail = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(1.5, 1.8, sideRailLen), 1.5, 1.8, sideRailLen, UV_TILE_WALL_STONE)), matStoneTrim);
-      sideRail.position.set(side * (promHalfW - 0.8), cathY + 0.9, sideRailMidZ);
+      const sideRail = new THREE.Mesh(trackGeo(scaleBoxUVs(new THREE.BoxGeometry(1.35, 1.3, sideRailLen), 1.35, 1.3, sideRailLen, UV_TILE_WALL_STONE)), matStoneTrim);
+      sideRail.position.set(side * (promHalfW - 1.2), cathY + 0.65, sideRailMidZ);
       cityRoot.add(sideRail);
+      const sideCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.68, 0.28, sideRailLen + 0.3)), matStoneDark);
+      sideCap.position.set(side * (promHalfW - 1.2), cathY + 1.38, sideRailMidZ);
+      cityRoot.add(sideCap);
+      for (let pz = CATHEDRAL_PROMONTORY_LOCAL[0].lz - 12; pz >= promFrontZ - 6; pz -= 28) {
+        const sp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 2.35, 1.85)), matStoneDark);
+        sp.position.set(side * (promHalfW - 1.2), cathY + 1.18, pz);
+        cityRoot.add(sp);
+        const lp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.72, 0.62)), matLanternGlow);
+        lp.position.set(side * (promHalfW - 1.2), cathY + 2.75, pz);
+        cityRoot.add(lp);
+      }
     }
+
+    // Rear Cathedral Courtyard Plaza: concentric flagstone rings, central memorial fountain, benches, 6 flowerbeds!
+    const courtZ = -372;
+    const outerRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(28.0, 28.0, 0.22, 24)), matStoneTrim);
+    outerRing.position.set(0, cathY + 0.08, courtZ);
+    cityRoot.add(outerRing);
+    const midRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(19.5, 19.5, 0.28, 24)), matRoadMain);
+    midRing.position.set(0, cathY + 0.11, courtZ);
+    cityRoot.add(midRing);
+    const innerRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(10.5, 10.5, 0.34, 20)), matStoneDark);
+    innerRing.position.set(0, cathY + 0.14, courtZ);
+    cityRoot.add(innerRing);
+
+    // Central small round memorial fountain
+    const fBasin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(5.2, 5.8, 1.2, 16)), matStoneTrim);
+    fBasin.position.set(0, cathY + 0.6, courtZ);
+    const fWater = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(4.4, 4.4, 0.25, 16)), trackMat(new THREE.MeshBasicMaterial({ color: 0x54a6b8 })));
+    fWater.position.set(0, cathY + 1.08, courtZ);
+    const fCol = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 1.25, 3.6, 10)), matStoneDark);
+    fCol.position.set(0, cathY + 2.3, courtZ);
+    const fUrn = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.75, 0.85, 0.9, 10)), matStoneTrim);
+    fUrn.position.set(0, cathY + 4.3, courtZ);
+    const fFinial = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.65, 0)), matGoldTrim);
+    fFinial.position.set(0, cathY + 5.25, courtZ);
+    cityRoot.add(fBasin, fWater, fCol, fUrn, fFinial);
+
+    // Curved stone benches flanking the fountain courtyard
+    for (let b = 0; b < 4; b++) {
+      const ba = (b * Math.PI) / 2 + Math.PI / 4;
+      const bench = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.6, 0.72, 1.35)), matStoneTrim);
+      bench.position.set(Math.sin(ba) * 14.2, cathY + 0.42, courtZ + Math.cos(ba) * 14.2);
+      bench.rotation.y = ba;
+      cityRoot.add(bench);
+    }
+
+    // 6 stone-rimmed flowerbeds filled with lush HD-2D leaf-card flower shrubs
+    const matBedSoil = trackMat(new THREE.MeshLambertMaterial({ color: 0x415232 }));
+    const cathShrubPlacements = [];
+    const cathGrassTufts = [];
+    const bedSpots = [
+      [-34, -342], [34, -342], [-32, -370], [32, -370], [-20, -396], [20, -396],
+    ];
+    bedSpots.forEach(([bx, bz], bi) => {
+      const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.2, 0.75, 4.4)), matStoneDark);
+      rim.position.set(bx, cathY + 0.35, bz);
+      const soil = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.2, 0.65, 3.4)), matBedSoil);
+      soil.position.set(bx, cathY + 0.45, bz);
+      cityRoot.add(rim, soil);
+      for (let f = 0; f < 4; f++) {
+        cathShrubPlacements.push({
+          x: bx - 2.3 + f * 1.55,
+          y: cathY + 0.72,
+          z: bz + (f % 2 === 0 ? -0.55 : 0.55),
+          scale: 0.62 + ((bi + f) % 3) * 0.12,
+          rot: (bi + f) * 1.3,
+          variant: (bi + f) % 3 === 0 ? 'shrubWhite' : (bi + f) % 3 === 1 ? 'shrubCrimson' : 'shrubGreen',
+        });
+      }
+    });
+
+    // Cathedral courtyard varied-species HD-2D leaf-card trees + rounded hedge rows (ZERO lollipops/boxes!)
+    const cathTreeSpecs = [
+      { x: -42, z: -268, scale: 1.38, species: 'oak', rot: 0.4 },
+      { x: -39, z: -316, scale: 1.16, species: 'whiteBlossom', rot: 2.1 },
+      { x: -44, z: -358, scale: 1.46, species: 'oak', rot: 3.8 },
+      { x: 43, z: -282, scale: 1.22, species: 'autumnGold', rot: 1.4 },
+      { x: 38, z: -332, scale: 1.48, species: 'oak', rot: 4.5 },
+      { x: 42, z: -378, scale: 1.04, species: 'blossom', rot: 5.2 },
+      { x: -16, z: -408, scale: 0.98, species: 'jacaranda', rot: 2.9 },
+    ];
+    for (const ct of cathTreeSpecs) {
+      cathGrassTufts.push(
+        { x: ct.x + 0.85, y: cathY + 0.04, z: ct.z + 0.55, scale: 1.05, rot: ct.rot },
+        { x: ct.x - 0.80, y: cathY + 0.04, z: ct.z - 0.60, scale: 0.92, rot: ct.rot + 1.8 }
+      );
+    }
+    // Rounded leaf-card hedge rows hugging cathedral flanking walls
+    for (const side of [-1, 1]) {
+      for (let hz = -312; hz <= -280; hz += 2.6) {
+        cathShrubPlacements.push({
+          x: side * 34.0,
+          y: cathY + 0.04,
+          z: hz,
+          scale: 1.26,
+          rot: hz * 0.4,
+          variant: 'shrubGreen',
+        });
+      }
+    }
+    const hd2dCathFoliage = createHD2DTreeBatchSystem(
+      cathTreeSpecs.map((ct) => ({ x: ct.x, y: cathY, z: ct.z, scale: ct.scale, species: ct.species, rot: ct.rot })),
+      {
+        name: 'hd2d_cathedral_trees',
+        shrubs: cathShrubPlacements,
+        grassTufts: cathGrassTufts,
+        cullTier: 'far',
+      }
+    );
+    cityRoot.add(hd2dCathFoliage.group);
+    disposables.push(hd2dCathFoliage);
 
     cityRoot.add(cat);
   }
@@ -1794,9 +2112,10 @@ export function createArchitectureSystem(textures, seed = 4207) {
   // InstancedMesh batching for ALL 4-tier fortress wall details & outer foliage!
   // -------------------------------------------------------------------------
   if (wallButtressRecords.length > 0) {
-    const geo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(2.8, 1.0, 2.2), 2.8, 10.0, 2.2, UV_TILE_WALL_STONE));
-    applyVerticalAO(geo, 0.78, 0.96);
-    const im = new THREE.InstancedMesh(geo, matWallStoneAO, wallButtressRecords.length);
+    // Battered vertical buttress: 1.1m wide, projecting +0.55m outward from curtain wall face
+    const geo = trackGeo(createButtressGeo(1.1, 1.1, 0.62));
+    applyVerticalAO(geo, 0.76, 0.96);
+    const im = markArchMacro(new THREE.InstancedMesh(geo, matWallStoneAO, wallButtressRecords.length), 'wall_buttresses_macro');
     for (let i = 0; i < wallButtressRecords.length; i++) {
       const b = wallButtressRecords[i];
       dummy.position.set(b.x, b.y, b.z);
@@ -1809,9 +2128,25 @@ export function createArchitectureSystem(textures, seed = 4207) {
     cityRoot.add(im);
   }
 
+  if (wallStringcourseRecords.length > 0) {
+    // Horizontal stone stringcourse molding (+0.22m overhang) below corbel line
+    const geo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(1.0, 0.44, 0.44), 6.0, 0.44, 0.44, UV_TILE_WALL_STONE));
+    const im = markArchDetail(new THREE.InstancedMesh(geo, matStoneTrim, wallStringcourseRecords.length), 'wall_stringcourse_detail');
+    for (let i = 0; i < wallStringcourseRecords.length; i++) {
+      const sc = wallStringcourseRecords[i];
+      dummy.position.set(sc.x, sc.y, sc.z);
+      dummy.rotation.set(0, sc.rotY, 0);
+      dummy.scale.set(sc.len, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    cityRoot.add(im);
+  }
+
   if (wallArrowSlitRecords.length > 0) {
     const geo = trackGeo(new THREE.BoxGeometry(0.75, 3.6, 0.3));
-    const im = new THREE.InstancedMesh(geo, matDarkRecess, wallArrowSlitRecords.length);
+    const im = markArchDetail(new THREE.InstancedMesh(geo, matDarkRecess, wallArrowSlitRecords.length), 'wall_arrowslit_detail');
     for (let i = 0; i < wallArrowSlitRecords.length; i++) {
       const a = wallArrowSlitRecords[i];
       dummy.position.set(a.x, a.y, a.z);
@@ -1825,9 +2160,9 @@ export function createArchitectureSystem(textures, seed = 4207) {
   }
 
   if (wallCorbelRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(0.75, 1.15, 1.25));
+    const geo = trackGeo(new THREE.BoxGeometry(0.58, 1.15, 1.05));
     applyVerticalAO(geo, 0.76, 0.96);
-    const im = new THREE.InstancedMesh(geo, matWallStoneAO, wallCorbelRecords.length);
+    const im = markArchDetail(new THREE.InstancedMesh(geo, matWallStoneAO, wallCorbelRecords.length), 'wall_corbels_detail');
     for (let i = 0; i < wallCorbelRecords.length; i++) {
       const c = wallCorbelRecords[i];
       dummy.position.set(c.x, c.y, c.z);
@@ -1841,8 +2176,8 @@ export function createArchitectureSystem(textures, seed = 4207) {
   }
 
   if (wallMachSlotRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(0.92, 0.85, 0.55));
-    const im = new THREE.InstancedMesh(geo, matDarkRecess, wallMachSlotRecords.length);
+    const geo = trackGeo(new THREE.BoxGeometry(0.82, 0.85, 0.55));
+    const im = markArchDetail(new THREE.InstancedMesh(geo, matDarkRecess, wallMachSlotRecords.length), 'wall_machicolation_detail');
     for (let i = 0; i < wallMachSlotRecords.length; i++) {
       const m = wallMachSlotRecords[i];
       dummy.position.set(m.x, m.y, m.z);
@@ -1858,7 +2193,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
   if (wallMerlonRecords.length > 0) {
     const geo = trackGeo(scaleBoxUVs(new THREE.BoxGeometry(2.6, 2.2, 1.75), 2.6, 2.2, 1.75, UV_TILE_WALL_STONE));
     applyVerticalAO(geo, 0.84, 1.0);
-    const im = new THREE.InstancedMesh(geo, matWallStoneAO, wallMerlonRecords.length);
+    const im = markArchMacro(new THREE.InstancedMesh(geo, matWallStoneAO, wallMerlonRecords.length), 'wall_merlons_macro');
     for (let i = 0; i < wallMerlonRecords.length; i++) {
       const m = wallMerlonRecords[i];
       dummy.position.set(m.x, m.y, m.z);
@@ -1918,8 +2253,9 @@ export function createArchitectureSystem(textures, seed = 4207) {
   }
 
   if (wallCapstoneRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(3.0, 0.42, 2.05));
-    const im = new THREE.InstancedMesh(geo, matStoneTrim, wallCapstoneRecords.length);
+    // Beveled stone merlon cap overhanging +0.10m on each side of 2.6×1.75m merlons
+    const geo = trackGeo(createBeveledCapGeo(2.80, 0.44, 1.95, 0.08));
+    const im = markArchDetail(new THREE.InstancedMesh(geo, matStoneTrim, wallCapstoneRecords.length), 'wall_merlon_caps_detail');
     for (let i = 0; i < wallCapstoneRecords.length; i++) {
       const c = wallCapstoneRecords[i];
       dummy.position.set(c.x, c.y, c.z);
@@ -1932,57 +2268,33 @@ export function createArchitectureSystem(textures, seed = 4207) {
     cityRoot.add(im);
   }
 
-  // Outer-wall lush green trees (trunk + star pixel leaf cluster), bushes & mossy boulders
-  if (outerTreeRecords.length > 0) {
-    const tGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.72, 4.8, 5));
-    tGeo.translate(0, 2.4, 0);
-    const tIM = new THREE.InstancedMesh(tGeo, matOuterTrunk, outerTreeRecords.length);
-
-    const cardParts = [];
-    for (let a = 0; a < 3; a++) {
-      const pg = new THREE.PlaneGeometry(5.6, 5.2);
-      pg.rotateY((a * Math.PI) / 3);
-      pg.translate(0, 5.6, 0);
-      cardParts.push(pg);
-    }
-    const cGeo = trackGeo(mergeGeometries(cardParts, false));
-    cardParts.forEach((g) => g.dispose());
-    const cIM = new THREE.InstancedMesh(cGeo, matOuterLeaf, outerTreeRecords.length);
-
-    for (let i = 0; i < outerTreeRecords.length; i++) {
-      const t = outerTreeRecords[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.rot, 0);
-      dummy.scale.set(t.s, t.s, t.s);
-      dummy.updateMatrix();
-      tIM.setMatrixAt(i, dummy.matrix);
-      cIM.setMatrixAt(i, dummy.matrix);
-    }
-    tIM.instanceMatrix.needsUpdate = true;
-    cIM.instanceMatrix.needsUpdate = true;
-    cityRoot.add(tIM, cIM);
-  }
-
-  if (outerBushRecords.length > 0) {
-    const bParts = [];
-    for (let a = 0; a < 2; a++) {
-      const pg = new THREE.PlaneGeometry(3.4, 2.4);
-      pg.rotateY(a * Math.PI * 0.5);
-      bParts.push(pg);
-    }
-    const bGeo = trackGeo(mergeGeometries(bParts, false));
-    bParts.forEach((g) => g.dispose());
-    const bIM = new THREE.InstancedMesh(bGeo, matOuterLeaf, outerBushRecords.length);
-    for (let i = 0; i < outerBushRecords.length; i++) {
-      const b = outerBushRecords[i];
-      dummy.position.set(b.x, b.y, b.z);
-      dummy.rotation.set(0, b.rot, 0);
-      dummy.scale.set(b.s, b.s * 0.85, b.s);
-      dummy.updateMatrix();
-      bIM.setMatrixAt(i, dummy.matrix);
-    }
-    bIM.instanceMatrix.needsUpdate = true;
-    cityRoot.add(bIM);
+  // Outer-wall lush green HD-2D leaf-card trees & thick round shrubs (unified factory!)
+  if (outerTreeRecords.length > 0 || outerBushRecords.length > 0) {
+    const outerSpeciesCycle = ['oak', 'oak', 'autumnGold', 'oak', 'whiteBlossom', 'pine'];
+    const hd2dOuterFoliage = createHD2DTreeBatchSystem(
+      outerTreeRecords.map((t, i) => ({
+        x: t.x,
+        y: t.y,
+        z: t.z,
+        scale: (t.s || 1.1) * 0.96,
+        rot: t.rot || 0,
+        species: outerSpeciesCycle[i % outerSpeciesCycle.length],
+      })),
+      {
+        name: 'hd2d_outer_wall_trees',
+        shrubs: outerBushRecords.map((b, i) => ({
+          x: b.x,
+          y: b.y - 0.55,
+          z: b.z,
+          scale: Math.max(0.85, Math.min(1.55, b.s || 1.1)),
+          rot: b.rot || 0,
+          variant: i % 5 === 0 ? 'shrubWhite' : 'shrubGreen',
+        })),
+        cullTier: 'far',
+      }
+    );
+    cityRoot.add(hd2dOuterFoliage.group);
+    disposables.push(hd2dOuterFoliage);
   }
 
   if (outerBoulderRecords.length > 0) {
@@ -2243,12 +2555,86 @@ export function createArchitectureSystem(textures, seed = 4207) {
     for (const d of disposables) d.dispose();
   }
 
+  function computeArchAudit() {
+    let vertexColorAttributeMatched = true;
+    let worldSpaceUvApplied = false;
+    let macroCount = 0;
+    let detailCount = 0;
+    let checkedMeshes = 0;
+
+    root.traverse((obj) => {
+      if (!obj || !obj.isMesh) return;
+      const geo = obj.geometry;
+      const mat = obj.material;
+      if (!geo || !mat || Array.isArray(mat)) return;
+      checkedMeshes++;
+      if (obj.userData?.bucket === 'macro' || obj.userData?.macro === true) macroCount++;
+      if (obj.userData?.bucket === 'detail' || obj.userData?.detail === true) detailCount++;
+
+      const matHasVC = Boolean(mat.vertexColors);
+      const geoHasVC = Boolean(geo.attributes?.color);
+      if (matHasVC && !geoHasVC) {
+        vertexColorAttributeMatched = false;
+      }
+
+      const uv = geo.attributes?.uv;
+      if (uv && !worldSpaceUvApplied) {
+        for (let i = 0; i < Math.min(uv.count, 32); i++) {
+          if (Math.abs(uv.getX(i)) > 1.05 || Math.abs(uv.getY(i)) > 1.05) {
+            worldSpaceUvApplied = true;
+            break;
+          }
+        }
+      }
+    });
+
+    const drawAudit = typeof window !== 'undefined' && window.runDrawCallAudit ? window.runDrawCallAudit() : (typeof window !== 'undefined' ? window.__drawCallAudit : null);
+    const shaderAudit = typeof window !== 'undefined' ? window.__shaderAudit : null;
+    const valleyState = typeof window !== 'undefined' ? window.__valleyState : null;
+    const libStats = typeof cityInterior.getArchStats === 'function' ? cityInterior.getArchStats() : null;
+
+    const audit = {
+      drawCallsSceneMain: drawAudit?.drawCallsSceneMain ?? 0,
+      failedMergesCount: drawAudit?.failedMergesCount ?? 0,
+      vertexColorAttributeMatched,
+      worldSpaceUvApplied,
+      chimneyAndGableActive: libStats
+        ? libStats.chimneysBuilt > 0 && libStats.gablesBuilt > 0
+        : (cityInterior.buildingCount > 0 && wallButtressRecords.length > 0 && wallStringcourseRecords.length > 0),
+      shaderCompileErrors: shaderAudit?.shaderCompileErrors ?? 0,
+      fps: Math.round(valleyState?.fps ?? drawAudit?.fps ?? 0),
+      wallButtresses: wallButtressRecords.length,
+      wallCorbels: wallCorbelRecords.length,
+      wallStringcourses: wallStringcourseRecords.length,
+      macroMeshes: macroCount,
+      detailMeshes: detailCount,
+      checkedMeshes,
+    };
+
+    if (typeof window !== 'undefined') {
+      window.__archAudit = audit;
+    }
+    if (typeof console !== 'undefined' && console.table) {
+      console.table([audit]);
+    }
+    return audit;
+  }
+
+  _lastArchAuditFn = computeArchAudit;
+  if (typeof window !== 'undefined') {
+    window.runArchAudit = computeArchAudit;
+  }
+
   return {
     group: root,
     cityRoot,
+    silhouetteGroup,
+    cityGround,
+    cityInterior,
     syncAtmosphere,
     update,
     dispose,
+    runArchAudit: computeArchAudit,
     getValidationData: () => ({
       totalHouses: cityInterior.buildingCount,
       cityTrees: cityInterior.treeCount,

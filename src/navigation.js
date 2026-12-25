@@ -9,6 +9,39 @@ import { WORLD_HALF, SEA_LEVEL, getTerrainHeight } from './terrain.js';
  * - Automatic terrain & sea floor clearance (>= 2.5m above surface)
  * - Smooth exponential glide teleportation from Minimap / World Map / Quick Travel buttons
  */
+/**
+ * Per-landmark Active-Zone culling radii and HD-2D Tilt-Shift/DoF blur strength.
+ * - Close eye-level walks (1.8m): crisp foreground/midground, strong diorama bokeh
+ * - Villages: balanced mid-range sharpness
+ * - Wide panoramas & Giant Banyan: wide focal clarity, subtle distant mountain blur
+ * - Top-down map: DoF blur strictly OFF (0.0) with full macro visibility
+ */
+export const CAMERA_OPTIMIZER_PRESETS = {
+  city_street: { nearRadius: 55, midRadius: 150, farCullRadius: 310, blurStrength: 0.85, blurPresetId: 'strong' },
+  banyan_under: { nearRadius: 55, midRadius: 150, farCullRadius: 310, blurStrength: 0.85, blurPresetId: 'strong' },
+  springvale: { nearRadius: 90, midRadius: 220, farCullRadius: 420, blurStrength: 0.65, blurPresetId: 'light' },
+  dawn_winery: { nearRadius: 90, midRadius: 220, farCullRadius: 420, blurStrength: 0.65, blurPresetId: 'light' },
+  watchpost: { nearRadius: 90, midRadius: 220, farCullRadius: 420, blurStrength: 0.65, blurPresetId: 'light' },
+  city_overview: { nearRadius: 260, midRadius: 520, farCullRadius: 1200, blurStrength: 0.30, blurPresetId: 'light' },
+  windrise: { nearRadius: 260, midRadius: 520, farCullRadius: 1200, blurStrength: 0.30, blurPresetId: 'light' },
+  tree: { nearRadius: 260, midRadius: 520, farCullRadius: 1200, blurStrength: 0.30, blurPresetId: 'light' },
+  city_topdown: { nearRadius: 520, midRadius: 920, farCullRadius: 1400, blurStrength: 0.0, blurPresetId: 'off' },
+};
+
+export function getOptimizerPresetForId(id) {
+  if (CAMERA_OPTIMIZER_PRESETS[id]) {
+    return { activeCameraPreset: id, ...CAMERA_OPTIMIZER_PRESETS[id] };
+  }
+  return {
+    activeCameraPreset: id || 'explore',
+    nearRadius: 120,
+    midRadius: 280,
+    farCullRadius: 680,
+    blurStrength: 0.42,
+    blurPresetId: 'light',
+  };
+}
+
 export function createNavigator(camera, controls, getSeed, onFlyChange = null) {
   const keys = new Set();
   const forward = new THREE.Vector3();

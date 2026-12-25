@@ -332,8 +332,9 @@ export function isInsideCityOrVillage(x, z, pad = 0.0) {
 
 /**
  * Master terrain flattening & Cider Lake carving function called by terrain.js.
+ * Optional `rawSampler(wx, wz)` ensures POI pads NEVER dig craters to hardcoded low heights.
  */
-export function getSettlementFlatten(x, z, rawHeight) {
+export function getSettlementFlatten(x, z, rawHeight, rawSampler = null) {
   let h = rawHeight;
 
   const { lx, lz } = worldToCityLocal(x, z);
@@ -345,14 +346,14 @@ export function getSettlementFlatten(x, z, rawHeight) {
     const outerNorm = getLakeOuterDistAtLocal(lx, lz);
 
     if (outerNorm < 1.18) {
-      const outsideIsland = smoothstep(-2.5, 22.0, sdf);
+      const outsideIsland = smoothstep(-2.0, 20.0, sdf);
       const insideLake = 1.0 - smoothstep(0.90, 1.06, outerNorm);
       const lakeW = clamp01(outsideIsland * insideLake);
       // Shallow turquoise shelf within ~42m of island shoreline & outer banks -> deep blue outside!
       const shelfIsland = 1.0 - smoothstep(6.0, 48.0, sdf);
       const shelfOuter = smoothstep(0.76, 0.94, outerNorm);
       const shelfT = clamp01(Math.max(shelfIsland, shelfOuter * 0.85));
-      const targetBed = lerp(LAKE_BED_HEIGHT, -1.7, shelfT);
+      const targetBed = lerp(LAKE_BED_HEIGHT, -2.5, shelfT);
       if (lakeW > 0.001) {
         h = lerp(h, targetBed, lakeW);
       }
@@ -374,13 +375,14 @@ export function getSettlementFlatten(x, z, rawHeight) {
       if (inStatue) {
         islandH = CITY_TIERS.tier3 - 0.65;
       } else if (!inMain && !inProm) {
-        // Crisp 7m drop from +1.2m grass down to -2.0m lakebed so shoreline never hovers at WATER_Y
-        const edgeDrop = smoothstep(-5.5, 2.2, sdf);
+        // Crisp 4-6m drop from +1.0m grass down to -2.5m lakebed so shoreline never clips water
+        const edgeDrop = smoothstep(-4.8, 1.4, sdf);
         const shelfH = Math.min(tierY - 0.65, lz < -215 ? 12.0 : 1.45);
-        islandH = lerp(shelfH, -2.0, edgeDrop);
+        islandH = lerp(shelfH, -2.5, edgeDrop);
       } else if (inProm && !inMain) {
-        const pDrop = smoothstep(-2.0, 6.5, sdf);
-        islandH = lerp(CITY_TIERS.cathedral - 0.65, -2.0, pDrop * 0.82);
+        // Crisp NW Cathedral promontory cliff drop down to -2.5m across ~5m band
+        const pDrop = smoothstep(-2.4, 3.2, sdf);
+        islandH = lerp(CITY_TIERS.cathedral - 0.65, -2.5, pDrop * 0.96);
       }
 
       // Golden sandy beach slope hugging outer NE wall
@@ -391,7 +393,7 @@ export function getSettlementFlatten(x, z, rawHeight) {
         islandH = lerp(islandH, beachSlope, bx * bz * 0.96);
       }
 
-      const blendW = 1.0 - smoothstep(1.5, 11.5, sdf);
+      const blendW = 1.0 - smoothstep(1.0, 9.5, sdf);
       h = lerp(h, islandH, blendW);
     }
 
@@ -410,36 +412,86 @@ export function getSettlementFlatten(x, z, rawHeight) {
     h = lerp(h, 5.4, wrW * 0.98);
   }
 
-  // 5. Flatten each of the 3 satellite villages cleanly
+  // 5. Flatten each of the 3 satellite villages cleanly with wide organic skirt
   for (let i = 0; i < VILLAGES.length; i++) {
     const v = VILLAGES[i];
     const vd = Math.hypot(x - v.x, z - v.z);
-    const outerSkirt = v.radius + 28;
+    const outerSkirt = v.radius + 36;
     if (vd < outerSkirt) {
-      const vw = 1.0 - smoothstep(v.radius - 8.0, outerSkirt, vd);
+      const vw = 1.0 - smoothstep(v.radius - 6.0, outerSkirt, vd);
       h = lerp(h, v.targetHeight, vw);
     }
   }
 
-  // 6. Flatten pads cleanly under all 10 Quest POIs
+  // 6. Flatten pads cleanly under all 10 Quest POIs — NEVER dig a circular crater using low hardcoded targetY!
   for (let i = 0; i < WORLD_POIS.length; i++) {
     const p = WORLD_POIS[i];
     const pd = Math.hypot(x - p.x, z - p.z);
-    const skirt = p.radius + (p.type === 'altar' ? 24 : 20);
+    const skirt = p.radius + (p.type === 'altar' ? 28 : 26);
     if (pd < skirt) {
-      const pw = 1.0 - smoothstep(p.radius * 0.72, skirt, pd);
-      h = lerp(h, p.targetHeight, pw);
+      let targetY = rawSampler ? rawSampler(p.x, p.z) : h;
+      if (p.type === 'harbor') {
+        // Lighthouse cape sits solidly above SEA_LEVEL with a crisp headland shelf
+        targetY = Math.max(2.6, Math.min(3.4, targetY));
+      } else if (p.type === 'altar') {
+        targetY = Math.max(targetY, 104.0);
+      } else if (rawSampler) {
+        // Check local relief in POI radius: if maxY - minY > 6.0m, DO NOT dig a deep pit!
+        let minR = targetY;
+        let maxR = targetY;
+        const probeR = p.radius * 0.85;
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * Math.PI) / 4;
+          const sy = rawSampler(p.x + Math.cos(ang) * probeR, p.z + Math.sin(ang) * probeR);
+          if (sy < minR) minR = sy;
+          if (sy > maxR) maxR = sy;
+        }
+        const relief = maxR - minR;
+        if (relief > 6.0) {
+          // Gently terrace near natural center elevation only — never carve below local shelf
+          targetY = Math.max(targetY, (minR + maxR) * 0.5);
+          const pw = (1.0 - smoothstep(p.radius * 0.55, skirt, pd)) * 0.62;
+          h = lerp(h, targetY, pw);
+          continue;
+        }
+      } else {
+        targetY = p.targetHeight;
+      }
+      const pw = 1.0 - smoothstep(p.radius * 0.68, skirt, pd);
+      h = lerp(h, targetY, pw);
     }
   }
 
-  // 7. Gentle road bed grading outside lake & steep peaks
+  // 7. Smooth wide road bed grading (blendOuter >= width * 0.5 + 18m, no double parallel ridges!)
   const worldCityDist = Math.hypot(x - CITY_CENTER.x, z - CITY_CENTER.z);
-  if (worldCityDist > 420) {
+  if (worldCityDist > 440) {
     const rd = getCobbleRoadDistance(x, z);
-    if (rd < COBBLE_ROAD_HALF_WIDTH + 10.0 && h > 0.8 && h < 52.0) {
-      const rw = 1.0 - smoothstep(COBBLE_ROAD_HALF_WIDTH, COBBLE_ROAD_HALF_WIDTH + 10.0, rd);
-      const targetRoadY = Math.max(3.8, Math.min(36.0, h));
-      h = lerp(h, targetRoadY, rw * 0.42);
+    const blendOuter = COBBLE_ROAD_HALF_WIDTH + 20.0;
+    if (rd < blendOuter && h > 0.8 && h < 76.0) {
+      let rw = 1.0 - smoothstep(COBBLE_ROAD_HALF_WIDTH * 0.8, blendOuter, rd);
+      for (let i = 0; i < VILLAGES.length; i++) {
+        const v = VILLAGES[i];
+        const vd = Math.hypot(x - v.x, z - v.z);
+        if (vd < v.radius + 14.0) {
+          rw *= smoothstep(v.radius * 0.68, v.radius + 14.0, vd);
+        }
+      }
+      if (rw > 0.001) {
+        let targetRoadY = h;
+        if (rawSampler) {
+          // Sample gentle slope average along road corridor for smooth cubic-like grade
+          const h1 = rawSampler(x - 10, z - 10);
+          const h2 = rawSampler(x + 10, z + 10);
+          const h3 = rawSampler(x - 10, z + 10);
+          const h4 = rawSampler(x + 10, z - 10);
+          targetRoadY = Math.max(3.6, (h * 2.0 + h1 + h2 + h3 + h4) / 6.0);
+          // Cap vertical deviation so road never cuts twin walls into hillsides
+          targetRoadY = Math.max(h - 2.2, Math.min(h + 2.2, targetRoadY));
+        } else {
+          targetRoadY = Math.max(3.8, h);
+        }
+        h = lerp(h, targetRoadY, rw * 0.55);
+      }
     }
   }
 

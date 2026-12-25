@@ -2,8 +2,14 @@ import * as THREE from 'three';
 import { createCityBuildingLibrary } from './cityBuildings.js';
 import { CITY_CROSSROADS_WORLD, CITY_BRIDGE_END_WORLD } from './cityLayout.js';
 import { VILLAGES, COBBLE_ROADS } from './settlements.js';
-import { getTerrainHeight } from './terrain.js';
+import {
+  getTerrainHeight,
+  findSafeFlatSpot,
+  getWestRiverCenterZ,
+  getMainRiverCenterX,
+} from './terrain.js';
 import { PROP_LOD_RADIUS, SEA_LEVEL } from './worldConfig.js';
+import { createHD2DTreeBatchSystem } from './trees.js';
 
 function seededHash(i) {
   const s = Math.sin(i * 127.1 + 311.7) * 43758.5453123;
@@ -30,6 +36,7 @@ export function createExteriorArchitecture(textures, seed = 4207) {
 
   const microGroup = new THREE.Group();
   microGroup.name = 'exterior_micro_props';
+  microGroup.userData._separateBatchZone = true;
   root.add(microGroup);
 
   const lib = createCityBuildingLibrary(textures);
@@ -48,10 +55,14 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   const hayRecords = [];
   const pumpkinRecords = [];
   const fenceRecords = [];
-  const vineRecords = [];
   const waymarkerRecords = [];
   const reedRecords = [];
   const smokePointsList = [];
+
+  const placedTowers = [];
+  const placedCamps = [];
+  let vineyardTrellisCount3D = 0;
+  let vineyardWallClosed = false;
 
   let structureCount = 0;
   let floatingStructures = 0;
@@ -75,14 +86,12 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   const matHay = trackMat(new THREE.MeshLambertMaterial({ color: 0xd9b85c }));
   const matPumpkin = trackMat(new THREE.MeshLambertMaterial({ color: 0xe37c29 }));
   const matSoil = trackMat(new THREE.MeshLambertMaterial({ color: 0x614834 }));
-  const matWater = trackMat(new THREE.MeshBasicMaterial({ color: 0x4bc3c9 }));
-  const matVine = trackMat(new THREE.MeshLambertMaterial({
-    map: textures.grapevine || textures.broadleaf,
-    alphaTest: 0.48,
-    transparent: false,
-    depthWrite: true,
-    side: THREE.DoubleSide,
-  }));
+  const matWater = trackMat(new THREE.MeshBasicMaterial({ color: 0x3b91a8 }));
+  const matSoilDark = trackMat(new THREE.MeshLambertMaterial({ color: 0x523c28 }));
+  const matSoilFurrow = trackMat(new THREE.MeshLambertMaterial({ color: 0x6d5239 }));
+  const matVineLeaf = trackMat(new THREE.MeshLambertMaterial({ color: 0x4c6e2c }));
+  const matVineLeafSun = trackMat(new THREE.MeshLambertMaterial({ color: 0x688c38 }));
+  const matGrape = trackMat(new THREE.MeshLambertMaterial({ color: 0x4f2459 }));
   const matIvy = trackMat(new THREE.MeshLambertMaterial({
     map: textures.ivyDecal || textures.broadleaf,
     alphaTest: 0.48,
@@ -225,6 +234,8 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     cap.position.y = 16.0;
     wm.add(cap);
     const hub = new THREE.Group();
+    hub.name = 'exterior_windmill_hub';
+    hub.userData.dynamic = true;
     hub.position.set(0, 12.6, 3.85);
     const ax = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 1.4, 6)), matWoodDark);
     ax.rotation.x = Math.PI * 0.5;
@@ -250,15 +261,19 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     structureCount++;
   };
 
-  const addWatchtower = (x, z, rotY = 0, tall = 20) => {
-    const y = getTerrainHeight(x, z, seed);
+  const addWatchtower = (x, z, rotY = 0, tall = 20, enforceSafe = true) => {
+    const spot = enforceSafe ? findSafeFlatSpot(x, z, 96, 6, seed) : { x, z, y: getTerrainHeight(x, z, seed) };
+    const wx = spot.x;
+    const wz = spot.z;
+    const y = getTerrainHeight(wx, wz, seed);
+    placedTowers.push({ x: wx, z: wz, y });
     const tw = new THREE.Group();
-    tw.position.set(x, y, z);
+    tw.position.set(wx, y, wz);
     tw.rotation.y = rotY;
     const shaft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, tall, 6.8)), matStone);
     shaft.position.y = tall * 0.5;
     tw.add(shaft);
-    addFoundationPlinth(tw, x, y, z, 7.2, 7.2, rotY);
+    addFoundationPlinth(tw, wx, y, wz, 7.2, 7.2, rotY);
     const collar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.2, 1.3, 8.2)), matStoneDark);
     collar.position.y = tall + 0.2;
     tw.add(collar);
@@ -285,7 +300,7 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     flag.position.set(0, tall - 4.2, 3.65);
     tw.add(flag);
     root.add(tw);
-    lanternPosts.push({ x: x + 4.8, y: getTerrainHeight(x + 4.8, z + 3.8, seed), z: z + 3.8 });
+    lanternPosts.push({ x: wx + 4.8, y: getTerrainHeight(wx + 4.8, wz + 3.8, seed), z: wz + 3.8 });
     structureCount++;
   };
 
@@ -399,8 +414,12 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     // Central stone well
     const well = new THREE.Group();
     well.position.set(v.x + 12, vy, v.z - 6);
-    well.add(Object.assign(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.8, 4.2, 1.3, 10)), matStone), { position: new THREE.Vector3(0, 0.65, 0) }));
-    well.add(Object.assign(new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.0, 3.0, 0.25, 10)), matWater), { position: new THREE.Vector3(0, 1.15, 0) }));
+    const wellBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.8, 4.2, 1.3, 10)), matStone);
+    wellBase.position.set(0, 0.65, 0);
+    well.add(wellBase);
+    const wellWater = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.0, 3.0, 0.25, 10)), matWater);
+    wellWater.position.set(0, 1.15, 0);
+    well.add(wellWater);
     const wr = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(4.4, 2.2, 6)), matRoofTerracotta);
     wr.position.y = 3.8;
     well.add(wr);
@@ -455,48 +474,270 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   }
 
   // =========================================================================
-  // 3. TRANG TRẠI NHO HOÀNG HÔN (DAWN WINERY) — L-Manor, Barn, Wall, 10 Vine Rows
+  // 3. TRANG TRẠI NHO HOÀNG HÔN (DAWN WINERY) — Closed 4-Sided Wall, 12 Real 3D Trellis Rows, Maples
   // =========================================================================
   {
     const v = VILLAGES[1];
     const vy = v.targetHeight;
 
-    // Grand L-shaped Tudor Manor (two connected cityBuildings.js modules)
-    placeBuilding('D', v.x, v.z - 16, 0.35, { roof: 'terracotta', wingRoof: 'teal', ivy: true, lit: true }, 1.25, vy);
-    placeBuilding('B', v.x - 18, v.z - 6, 0.35, { roof: 'terracotta', lit: true }, 0.96, vy);
-    // Winepress barn & cellar house
-    placeBuilding('C', v.x + 30, v.z - 16, -0.35, { roof: 'woodBrown', lit: false }, 0.95, vy);
+    // Grand L-shaped Tudor Manor & Winepress Barn (routed cleanly clear of vineyard walkway)
+    placeBuilding('D', v.x - 10, v.z - 18, 0.25, { roof: 'terracotta', wingRoof: 'teal', ivy: true, lit: true }, 1.22, vy);
+    placeBuilding('B', v.x - 28, v.z - 6, 0.25, { roof: 'terracotta', lit: true }, 0.94, vy);
+    placeBuilding('C', v.x + 28, v.z - 16, -0.30, { roof: 'woodBrown', lit: true }, 0.96, vy);
 
-    // Low stone perimeter wall + arched entrance gate
-    for (let wx = -44; wx <= 44; wx += 8.8) {
-      if (Math.abs(wx) < 6.0) continue;
-      const seg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.6, 2.2, 1.1)), matStone);
-      seg.position.set(v.x + wx, vy + 1.1, v.z - 34);
-      root.add(seg);
+    // Closed 4-sided low stone perimeter wall embracing Manor + Barn + Vineyard (x: -54..54, z: -40..66)
+    const wallXMin = -54;
+    const wallXMax = 54;
+    const wallZMin = -40;
+    const wallZMax = 66;
+    const wallH = 2.5;
+    const wallThick = 1.25;
+
+    const addWallSpan = (ax, az, bx, bz, gateHalfGap = 0) => {
+      const dx = bx - ax;
+      const dz = bz - az;
+      const totalLen = Math.hypot(dx, dz);
+      const yaw = Math.atan2(dx, dz);
+      const buildSegment = (t0, t1) => {
+        const sLen = (t1 - t0) * totalLen;
+        if (sLen < 0.5) return;
+        const tm = (t0 + t1) * 0.5;
+        const mx = v.x + ax + dx * tm;
+        const mz = v.z + az + dz * tm;
+        const my = getTerrainHeight(mx, mz, seed);
+        const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallThick, wallH + 2.4, sLen)), matStone);
+        body.position.set(mx, my + wallH * 0.5 - 1.2, mz);
+        body.rotation.y = yaw;
+        root.add(body);
+        const coping = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallThick + 0.35, 0.42, sLen + 0.2)), matStoneDark);
+        coping.position.set(mx, my + wallH + 0.15, mz);
+        coping.rotation.y = yaw;
+        root.add(coping);
+      };
+      if (gateHalfGap > 0) {
+        const halfFrac = gateHalfGap / totalLen;
+        buildSegment(0, 0.5 - halfFrac);
+        buildSegment(0.5 + halfFrac, 1);
+      } else {
+        buildSegment(0, 1);
+      }
+      // Corner & mid masonry piers
+      const pierCount = Math.max(2, Math.round(totalLen / 18));
+      for (let i = 0; i <= pierCount; i++) {
+        const t = i / pierCount;
+        if (gateHalfGap > 0 && Math.abs((t - 0.5) * totalLen) < gateHalfGap - 1.0) continue;
+        const px = v.x + ax + dx * t;
+        const pz = v.z + az + dz * t;
+        const py = getTerrainHeight(px, pz, seed);
+        const pier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallThick + 0.65, wallH + 3.0, wallThick + 0.65)), matStoneDark);
+        pier.position.set(px, py + wallH * 0.5 - 1.0, pz);
+        root.add(pier);
+      }
+    };
+
+    addWallSpan(wallXMin, wallZMin, wallXMax, wallZMin, 5.2); // North wall w/ main road gate
+    addWallSpan(wallXMax, wallZMin, wallXMax, wallZMax, 4.8); // East wall w/ lakeside road gate
+    addWallSpan(wallXMax, wallZMax, wallXMin, wallZMax, 0);   // South wall
+    addWallSpan(wallXMin, wallZMax, wallXMin, wallZMin, 0);   // West wall
+    vineyardWallClosed = true;
+
+    // Arched stone main entrance gate on North road
+    const gX = v.x;
+    const gZ = v.z + wallZMin;
+    const gY = getTerrainHeight(gX, gZ, seed);
+    for (const sx of [-5.4, 5.4]) {
+      const gp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 7.6, 2.8)), matStoneDark);
+      gp.position.set(gX + sx, gY + 2.8, gZ);
+      root.add(gp);
     }
-    const wgArch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.6, 6.2, 2.0)), matStoneDark);
-    wgArch.position.set(v.x, vy + 3.1, v.z - 34);
-    root.add(wgArch);
-    const wgVoid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 4.2, 2.2)), matWoodDark);
-    wgVoid.position.set(v.x, vy + 2.1, v.z - 34);
-    root.add(wgVoid);
+    const gLintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(13.8, 2.2, 2.6)), matStone);
+    gLintel.position.set(gX, gY + 6.4, gZ);
+    root.add(gLintel);
+    const gBanner = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.6, 3.6)), matBannerRed);
+    gBanner.position.set(gX - 5.4, gY + 4.4, gZ - 1.5);
+    root.add(gBanner);
 
-    // 10 contour grapevine trellis rows (InstancedMesh!)
-    for (let row = 0; row < 10; row++) {
-      const rz = v.z + 6 + row * 5.2;
-      const curveOffset = Math.sin(row * 0.45) * 3.5;
-      for (let col = -5; col <= 5; col++) {
-        if (col === 0) continue;
-        const vx = v.x + col * 4.6 + curveOffset;
-        vineRecords.push({ x: vx, y: vy, z: rz, rotY: 0.08 + Math.cos(row * 0.45) * 0.08 });
+    // 12 REAL 3D PARALLEL GRAPEVINE TRELLIS ROWS (InstancedMesh!)
+    // Plowed brown earth furrows (#6d5239), wooden posts every 4m, crossbeams (2.2m), olive leaf canopies & dark purple grapes!
+    const numRows = 12;
+    const rowZStart = v.z + 4.0;
+    const rowSpacing = 4.6;
+    const rowLen = 78.0; // spans lx = -39..+39 inside perimeter wall
+    const rowHalfLen = rowLen * 0.5;
+    vineyardTrellisCount3D = numRows;
+
+    // Plowed soil strips + dark furrow ridges
+    const soilStripGeo = trackGeo(new THREE.BoxGeometry(rowLen + 2.0, 0.28, 2.1));
+    const furrowGeo = trackGeo(new THREE.BoxGeometry(rowLen + 1.6, 0.14, 0.42));
+    const soilIM = new THREE.InstancedMesh(soilStripGeo, matSoilFurrow, numRows);
+    const furrowIM = new THREE.InstancedMesh(furrowGeo, matSoilDark, numRows * 2);
+
+    // Vertical wooden posts every 4m + top crossbeams at height 2.2m
+    const postsPerRow = Math.floor(rowLen / 4.0) + 1;
+    const postGeo = trackGeo(new THREE.BoxGeometry(0.24, 2.6, 0.24));
+    const beamGeo = trackGeo(new THREE.BoxGeometry(rowLen, 0.18, 0.22));
+    const crossGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.18, 1.35));
+    const postIM = new THREE.InstancedMesh(postGeo, matWoodDark, numRows * postsPerRow);
+    const beamIM = new THREE.InstancedMesh(beamGeo, matWood, numRows * 2);
+    const crossIM = new THREE.InstancedMesh(crossGeo, matWoodDark, numRows * postsPerRow);
+
+    // Dense 3D olive-green leaf canopy blocks + hanging dark purple grape clusters
+    const blocksPerRow = Math.floor(rowLen / 2.6);
+    const leafGeo = trackGeo(new THREE.BoxGeometry(2.5, 0.85, 1.45));
+    const leafIM = new THREE.InstancedMesh(leafGeo, matVineLeaf, numRows * blocksPerRow);
+    const leafSunIM = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(2.0, 0.45, 1.15)), matVineLeafSun, numRows * blocksPerRow);
+    const grapesPerRow = Math.floor(rowLen / 4.8);
+    const grapeGeo = trackGeo(new THREE.DodecahedronGeometry(0.26, 0));
+    const grapeIM = new THREE.InstancedMesh(grapeGeo, matGrape, numRows * grapesPerRow * 2);
+
+    let pIdx = 0;
+    let bIdx = 0;
+    let cIdx = 0;
+    let lIdx = 0;
+    let gIdx = 0;
+    let fIdx = 0;
+
+    for (let row = 0; row < numRows; row++) {
+      const rz = rowZStart + row * rowSpacing;
+      const rxCenter = v.x;
+      const rowY = getTerrainHeight(rxCenter, rz, seed);
+
+      dummy.position.set(rxCenter, rowY + 0.08, rz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      soilIM.setMatrixAt(row, dummy.matrix);
+
+      for (const fz of [-0.62, 0.62]) {
+        dummy.position.set(rxCenter, rowY + 0.24, rz + fz);
+        dummy.updateMatrix();
+        furrowIM.setMatrixAt(fIdx++, dummy.matrix);
+      }
+
+      // Top twin longitudinal wires/beams at height = 2.2m
+      for (const bz of [-0.52, 0.52]) {
+        dummy.position.set(rxCenter, rowY + 2.2, rz + bz);
+        dummy.updateMatrix();
+        beamIM.setMatrixAt(bIdx++, dummy.matrix);
+      }
+
+      for (let pi = 0; pi < postsPerRow; pi++) {
+        const px = rxCenter - rowHalfLen + pi * 4.0;
+        const py = getTerrainHeight(px, rz, seed);
+        dummy.position.set(px, py + 1.05, rz);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        postIM.setMatrixAt(pIdx++, dummy.matrix);
+
+        dummy.position.set(px, py + 2.25, rz);
+        dummy.updateMatrix();
+        crossIM.setMatrixAt(cIdx++, dummy.matrix);
+      }
+
+      for (let li = 0; li < blocksPerRow; li++) {
+        const lx = rxCenter - rowHalfLen + 1.3 + li * 2.6;
+        const ly = getTerrainHeight(lx, rz, seed);
+        const hVar = 0.85 + seededHash(row * 31 + li * 17) * 0.35;
+        dummy.position.set(lx, ly + 2.15 + (hVar - 1.0) * 0.25, rz + (seededHash(row * 13 + li * 29) - 0.5) * 0.22);
+        dummy.rotation.set(0, (seededHash(li * 11 + row) - 0.5) * 0.14, 0);
+        dummy.scale.set(1, hVar, 0.92 + seededHash(row * 7 + li) * 0.22);
+        dummy.updateMatrix();
+        leafIM.setMatrixAt(lIdx, dummy.matrix);
+
+        dummy.position.set(lx, ly + 2.62, rz);
+        dummy.scale.set(0.9, 0.85, 0.88);
+        dummy.updateMatrix();
+        leafSunIM.setMatrixAt(lIdx, dummy.matrix);
+        lIdx++;
+      }
+
+      for (let gi = 0; gi < grapesPerRow; gi++) {
+        const gx = rxCenter - rowHalfLen + 2.2 + gi * 4.8;
+        const gy = getTerrainHeight(gx, rz, seed);
+        for (const gzOff of [-0.42, 0.42]) {
+          dummy.position.set(gx + (seededHash(gi * 19 + row) - 0.5) * 0.5, gy + 1.56, rz + gzOff);
+          dummy.rotation.set(0, gi * 0.8, 0);
+          dummy.scale.set(0.85, 1.35, 0.85);
+          dummy.updateMatrix();
+          grapeIM.setMatrixAt(gIdx++, dummy.matrix);
+        }
       }
     }
 
-    for (let bx = 0; bx < 8; bx++) {
-      barrelRecords.push({ x: v.x + 18 + (bx % 4) * 1.4, y: vy, z: v.z - 2 - Math.floor(bx / 4) * 1.5 });
+    soilIM.instanceMatrix.needsUpdate = true;
+    furrowIM.instanceMatrix.needsUpdate = true;
+    postIM.instanceMatrix.needsUpdate = true;
+    beamIM.instanceMatrix.needsUpdate = true;
+    crossIM.instanceMatrix.needsUpdate = true;
+    leafIM.instanceMatrix.needsUpdate = true;
+    leafSunIM.instanceMatrix.needsUpdate = true;
+    grapeIM.instanceMatrix.needsUpdate = true;
+    root.add(soilIM, furrowIM, postIM, beamIM, crossIM, leafIM, leafSunIM, grapeIM);
+
+    // Courtyard winepress deck, wooden farm cart, oak barrels & lanterns neatly arranged
+    const pressDeck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.5, 0.45, 7.5)), matWood);
+    pressDeck.position.set(v.x + 14, vy + 0.22, v.z - 5);
+    root.add(pressDeck);
+    const pressTub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.1, 1.85, 1.45, 10)), matWoodDark);
+    pressTub.position.set(v.x + 14, vy + 1.15, v.z - 5);
+    root.add(pressTub);
+
+    const cart = new THREE.Group();
+    cart.position.set(v.x + 8, vy, v.z - 16);
+    cart.rotation.y = 0.45;
+    const cBed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.9, 4.8)), matWood);
+    cBed.position.y = 1.1;
+    cart.add(cBed);
+    for (const wx of [-1.35, 1.35]) {
+      for (const wz of [-1.4, 1.4]) {
+        const wheel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.68, 0.22, 8)), matWoodDark);
+        wheel.rotation.z = Math.PI * 0.5;
+        wheel.position.set(wx, 0.68, wz);
+        cart.add(wheel);
+      }
     }
-    crateRecords.push({ x: v.x - 16, y: vy, z: v.z + 4 }, { x: v.x - 17.5, y: vy, z: v.z + 4.8 });
-    lanternPosts.push({ x: v.x - 9, y: vy, z: v.z + 4 }, { x: v.x + 9, y: vy, z: v.z + 4 }, { x: v.x, y: vy, z: v.z + 52 });
+    root.add(cart);
+
+    for (let bx = 0; bx < 10; bx++) {
+      barrelRecords.push({ x: v.x + 20 + (bx % 5) * 1.35, y: vy, z: v.z - 2 - Math.floor(bx / 5) * 1.4 });
+    }
+    crateRecords.push({ x: v.x - 18, y: vy, z: v.z - 2 }, { x: v.x - 19.3, y: vy, z: v.z - 1.2 });
+    lanternPosts.push(
+      { x: v.x - 8, y: vy, z: v.z - 2 },
+      { x: v.x + 8, y: vy, z: v.z - 2 },
+      { x: v.x + 48, y: vy, z: v.z + 2 },
+      { x: v.x - 42, y: vy, z: v.z + 24 }
+    );
+
+    // Golden-amber & crimson HD-2D autumn maple trees framing the closed vineyard perimeter!
+    const mapleSpots = [
+      [-64, -36], [-62, 10], [-60, 48], [-32, 76], [8, 78], [44, 72],
+      [64, 42], [66, -12], [60, -44], [24, -50], [-22, -52], [-56, -48],
+    ];
+    const maplePlacements = [];
+    const mapleSpecies = ['autumnGold', 'autumnRed', 'autumnGold'];
+    mapleSpots.forEach(([ox, oz], mi) => {
+      const mx = v.x + ox;
+      const mz = v.z + oz;
+      const my = getTerrainHeight(mx, mz, seed);
+      if (my < SEA_LEVEL + 1.5) return;
+      maplePlacements.push({
+        x: mx,
+        y: my,
+        z: mz,
+        scale: 1.04 + seededHash(mi * 23) * 0.44,
+        rot: seededHash(mi * 47) * Math.PI * 2,
+        species: mapleSpecies[mi % mapleSpecies.length],
+      });
+    });
+    if (maplePlacements.length > 0) {
+      const hd2dWineryMaples = createHD2DTreeBatchSystem(maplePlacements, {
+        name: 'hd2d_winery_maples',
+        cullTier: 'far',
+      });
+      root.add(hd2dWineryMaples.group);
+      disposables.push(hd2dWineryMaples);
+    }
 
     if (v.dock) {
       addStonePier(v.dock.x, v.dock.z, v.dock.rotY, 26, 5.0, 2);
@@ -504,7 +745,7 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   }
 
   // =========================================================================
-  // 4. TRẠM GÁC & CHỢ NGÃ BA (WATCHPOST) — Toll Arch, Watchtower, Inn + 7 Cottages
+  // 4. TRẠM GÁC & CHỢ NGÃ BA (WATCHPOST) — Toll Arch w/ Flanking Walls, Tower, Inn + 7 Cottages
   // =========================================================================
   {
     const v = VILLAGES[2];
@@ -513,16 +754,34 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     const gGroup = new THREE.Group();
     gGroup.position.set(v.x - 4, vy, v.z - 10);
     for (const side of [-1, 1]) {
-      gGroup.add(Object.assign(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.0, 12.2, 4.4)), matStone), { position: new THREE.Vector3(side * 7.2, 6.0, 0) }));
+      const pillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.0, 12.2, 4.4)), matStone);
+      pillar.position.set(side * 7.2, 6.0, 0);
+      gGroup.add(pillar);
       const b = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.7, 4.8)), matBannerBlue);
       b.position.set(side * 7.2, 8.2, 2.35);
       gGroup.add(b);
+      // Flanking low stone wing walls + wooden fence extensions so gate NEVER stands isolated!
+      const wing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16.0, 3.6, 2.1)), matStone);
+      wing.position.set(side * 16.5, 1.2, 0);
+      gGroup.add(wing);
+      const wingCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16.4, 0.45, 2.4)), matStoneDark);
+      wingCap.position.set(side * 16.5, 3.1, 0);
+      gGroup.add(wingCap);
+      const endPier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 4.8, 2.6)), matStoneDark);
+      endPier.position.set(side * 24.8, 1.8, 0);
+      gGroup.add(endPier);
+      fenceRecords.push(
+        { x: v.x - 4 + side * 28.5, y: getTerrainHeight(v.x - 4 + side * 28.5, v.z - 10, seed), z: v.z - 10, rotY: Math.PI * 0.5 },
+        { x: v.x - 4 + side * 33.8, y: getTerrainHeight(v.x - 4 + side * 33.8, v.z - 10, seed), z: v.z - 10, rotY: Math.PI * 0.5 }
+      );
     }
-    gGroup.add(Object.assign(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(18.8, 3.2, 4.0)), matStoneDark), { position: new THREE.Vector3(0, 10.6, 0) }));
+    const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(18.8, 3.2, 4.0)), matStoneDark);
+    lintel.position.set(0, 10.6, 0);
+    gGroup.add(lintel);
     root.add(gGroup);
     structureCount++;
 
-    addWatchtower(v.x - 24, v.z - 18, 0.35, 22);
+    addWatchtower(v.x - 24, v.z - 18, 0.35, 22, false);
     placeBuilding('D', v.x + 22, v.z + 8, -1.25, { roof: 'terracotta', lit: true }, 0.98, vy);
     const wpLots = [
       [-20, 14, 0.9, 'teal'],
@@ -546,25 +805,32 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   }
 
   // =========================================================================
-  // 5. 4 SCENIC HILLTOP WATCHTOWERS + 2 EXPLORER CAMPS
+  // 5. 4 SCENIC HILLTOP WATCHTOWERS + 2 EXPLORER CAMPS (ALL SAFE-PLACED!)
   // =========================================================================
-  addWatchtower(-510, -420, 0.8, 22);
-  addWatchtower(520, -540, -0.6, 21);
-  addWatchtower(-340, 740, 2.1, 20);
-  addWatchtower(680, 280, -1.7, 21);
+  addWatchtower(-510, -420, 0.8, 22, true);
+  addWatchtower(520, -540, -0.6, 21, true);
+  addWatchtower(-340, 740, 2.1, 20, true);
+  // Shift eastern river watchtower well away from continuous main river using findSafeFlatSpot!
+  const riverEastX = getMainRiverCenterX(280, seed) + 52;
+  addWatchtower(riverEastX, 280, -1.7, 21, true);
 
   const campCoords = [
     { x: 240, z: 485 },
     { x: -395, z: -265 },
   ];
   for (let i = 0; i < campCoords.length; i++) {
-    const c = campCoords[i];
+    const cRaw = campCoords[i];
+    const c = findSafeFlatSpot(cRaw.x, cRaw.z, 72, 7, seed);
     const cy = getTerrainHeight(c.x, c.z, seed);
+    placedCamps.push({ id: `explorer_camp_${i}`, x: c.x, z: c.z, y: cy });
     const cg = new THREE.Group();
     cg.position.set(c.x, cy, c.z);
     for (let t = 0; t < 2; t++) {
+      const tx = t === 0 ? -5.0 : 4.5;
+      const tz = t === 0 ? -2.0 : 3.2;
+      const ty = getTerrainHeight(c.x + tx, c.z + tz, seed) - cy;
       const tent = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.4, 3.6, 4)), matTent);
-      tent.position.set(t === 0 ? -5.0 : 4.5, 1.7, t === 0 ? -2.0 : 3.2);
+      tent.position.set(tx, ty + 1.6, tz);
       tent.rotation.y = t * 1.1 + 0.5;
       cg.add(tent);
     }
@@ -573,11 +839,13 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     logRing.position.y = 0.2;
     cg.add(logRing);
     const fire = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.85, 0)), matEmber);
+    fire.name = 'campfire_flame';
+    fire.userData.dynamic = true;
     fire.position.y = 0.85;
     cg.add(fire);
     emberMeshes.push({ mesh: fire, baseY: 0.85, speed: 5.0 + i, amp: 0.14 });
     root.add(cg);
-    crateRecords.push({ x: c.x - 2.2, y: cy, z: c.z + 3.2 });
+    crateRecords.push({ x: c.x - 2.2, y: getTerrainHeight(c.x - 2.2, c.z + 3.2, seed), z: c.z + 3.2 });
     smokePointsList.push({ x: c.x, y: cy + 1.4, z: c.z });
     structureCount++;
   }
@@ -593,18 +861,17 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   ];
   for (let i = 0; i < ruinSites.length; i++) {
     const rs = ruinSites[i];
-    const ry = getTerrainHeight(rs.x, rs.z, seed);
+    const safeR = findSafeFlatSpot(rs.x, rs.z, 70, 9, seed);
+    const ry = getTerrainHeight(safeR.x, safeR.z, seed);
     const rg = new THREE.Group();
-    rg.position.set(rs.x, ry, rs.z);
+    rg.position.set(safeR.x, ry, safeR.z);
     rg.rotation.y = rs.rot;
 
-    // Hex mossy stone plaza
     const hex = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(11.5, 13.0, 2.2, 6)), matStoneMoss);
     hex.position.y = -0.5;
     rg.add(hex);
-    addFoundationPlinth(rg, rs.x, ry, rs.z, 18, 18, rs.rot);
+    addFoundationPlinth(rg, safeR.x, ry, safeR.z, 18, 18, rs.rot);
 
-    // 5 fluted weathered columns of varying broken heights + ivy drapes
     for (let c = 0; c < 5; c++) {
       const a = (c / 5) * Math.PI * 2;
       const ch = 4.2 + seededHash(i * 19 + c * 13) * 6.4;
@@ -619,7 +886,6 @@ export function createExteriorArchitecture(textures, seed = 4207) {
       }
     }
 
-    // Broken stone archway lintel
     const lCol = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 8.8, 2.0)), matStone);
     lCol.position.set(-4.2, 4.4, -3.5);
     const rCol = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 6.2, 2.0)), matStone);
@@ -629,7 +895,6 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     beam.rotation.z = -0.14;
     rg.add(lCol, rCol, beam);
 
-    // Fallen statue torso fragment on mossy slab
     const fallen = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.4, 4.6, 6)), matStoneDark);
     fallen.rotation.z = Math.PI * 0.45;
     fallen.rotation.y = 0.6;
@@ -641,7 +906,7 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   }
 
   // =========================================================================
-  // 7. EXTRA COVE PIER + ROADSIDE LANTERNS/WAYMARKERS + 2 STREAM FOOTBRIDGES
+  // 7. EXTRA COVE PIER, ROADSIDE LANTERNS/WAYMARKERS, WETLAND BRIDGES & FISHING PIER
   // =========================================================================
   addStonePier(330, -295, -0.95, 24, 4.6, 1);
 
@@ -665,21 +930,65 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     }
   }
 
-  const streamBridges = [
-    { x: 420, z: 455, rotY: 0.72 },
-    { x: -325, z: 270, rotY: -0.58 },
-  ];
-  for (const sb of streamBridges) {
-    const sy = getTerrainHeight(sb.x, sb.z, seed);
-    const bg = new THREE.Group();
-    bg.position.set(sb.x, sy + 0.35, sb.z);
-    bg.rotation.y = sb.rotY;
-    bg.add(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.2, 0.45, 11.5)), matWood));
-    for (const sx of [-1.85, 1.85]) {
-      bg.add(Object.assign(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 1.0, 11.2)), matWoodDark), { position: new THREE.Vector3(sx, 0.65, 0) }));
+  // 2 Arched wooden footbridges spanning the continuous Western Wetland stream!
+  for (const bx of [-605, -940]) {
+    const bz = getWestRiverCenterZ(bx, seed);
+    const slope = getWestRiverCenterZ(bx + 2.0, seed) - bz;
+    const rotY = -Math.atan(slope * 0.5);
+    const bridge = new THREE.Group();
+    bridge.position.set(bx, SEA_LEVEL + 1.35, bz);
+    bridge.rotation.y = rotY;
+    const span = 26.0;
+    const archSegs = 7;
+    for (let s = 0; s < archSegs; s++) {
+      const t = (s + 0.5) / archSegs - 0.5;
+      const zOff = t * span;
+      const archY = Math.cos(t * Math.PI) * 1.6;
+      const tilt = Math.sin(t * Math.PI) * 0.24;
+      const plank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 0.42, span / archSegs + 0.35)), matWood);
+      plank.position.set(0, archY, zOff);
+      plank.rotation.x = tilt;
+      bridge.add(plank);
+      for (const sx of [-1.95, 1.95]) {
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 1.4, 0.26)), matWoodDark);
+        post.position.set(sx, archY + 0.72, zOff);
+        bridge.add(post);
+      }
     }
-    root.add(bg);
+    for (const sx of [-2.0, 2.0]) {
+      for (const endZ of [-span * 0.42, span * 0.42]) {
+        const pile = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.36, 7.2, 6)), matWoodDark);
+        pile.position.set(sx, -3.2, endZ);
+        bridge.add(pile);
+      }
+    }
+    root.add(bridge);
     structureCount++;
+  }
+
+  // Small wooden fishing pier on the Wetland Pond (-760, 95) + bank boulders + reeds!
+  addStonePier(-760, 32, 0.08, 22, 4.0, 1);
+  const bGeo = trackGeo(new THREE.DodecahedronGeometry(1.0, 0));
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    const bx = -760 + Math.cos(a) * 90 + (seededHash(i * 19) - 0.5) * 18;
+    const bz = 95 + Math.sin(a) * 68 + (seededHash(i * 23) - 0.5) * 14;
+    const by = getTerrainHeight(bx, bz, seed);
+    if (by > SEA_LEVEL - 0.6 && by < SEA_LEVEL + 4.5) {
+      const rock = new THREE.Mesh(bGeo, matStoneMoss);
+      rock.position.set(bx, by + 0.45, bz);
+      const rs = 1.6 + seededHash(i * 31) * 2.4;
+      rock.scale.set(rs * 1.25, rs * 0.75, rs);
+      rock.rotation.y = i * 1.3;
+      root.add(rock);
+    }
+    reedRecords.push({
+      x: -760 + Math.cos(a + 0.15) * 82,
+      y: SEA_LEVEL + 0.06,
+      z: 95 + Math.sin(a + 0.15) * 62,
+      rotY: seededHash(i * 17) * 6.28,
+      s: 1.2 + seededHash(i * 29) * 0.85,
+    });
   }
 
   // =========================================================================
@@ -742,19 +1051,7 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     root.add(wmIM);
   }
 
-  if (vineRecords.length > 0) {
-    const vGeo = trackGeo(new THREE.PlaneGeometry(4.0, 3.2)); vGeo.translate(0, 1.6, 0);
-    const vIM = new THREE.InstancedMesh(vGeo, matVine, vineRecords.length);
-    vineRecords.forEach((v, i) => {
-      dummy.position.set(v.x, v.y, v.z);
-      dummy.rotation.set(0, v.rotY, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      vIM.setMatrixAt(i, dummy.matrix);
-    });
-    vIM.instanceMatrix.needsUpdate = true;
-    root.add(vIM);
-  }
+  // (Old flat sticker vine quads removed — replaced with 12 real 3D grapevine trellis rows!)
 
   if (barrelRecords.length > 0) {
     const geo = trackGeo(new THREE.CylinderGeometry(0.55, 0.52, 1.28, 7)); geo.translate(0, 0.64, 0);
@@ -880,6 +1177,12 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     microGroup,
     structureCount,
     floatingStructures,
+    audit: {
+      placedTowers,
+      placedCamps,
+      vineyardTrellisCount3D,
+      vineyardWallClosed,
+    },
     syncAtmosphere,
     update,
     dispose,

@@ -192,11 +192,11 @@ export function generateContinentData(seed = 4207) {
     getChunk(wx, wz)?.trees.push(t);
   }
 
-  // 2. Populate ~2,050 deterministic clustered trees across 6 species (normal.y >= 0.84!)
-  const targetTrees = 2050;
+  // 2. Populate ~2,450 deterministic clustered trees across 6 species (normal.y >= 0.84, distFromRiver >= RIVER_HALF_WIDTH + 3m!)
+  const targetTrees = 2450;
   let attempts = 0;
   let steepRejected = 0;
-  while (allTrees.length < targetTrees && attempts < 42000) {
+  while (allTrees.length < targetTrees && attempts < 48000) {
     attempts++;
     const x = (rng() - 0.5) * (WORLD_SIZE - 300);
     const z = (rng() - 0.5) * (WORLD_SIZE - 300);
@@ -214,7 +214,7 @@ export function generateContinentData(seed = 4207) {
     if (Math.hypot(x - landmarkX, z - landmarkZ) < 58.0) continue;
 
     const rInfo = getRiverInfo(x, z, seed);
-    if (rInfo.frac < 1.32) continue;
+    if (rInfo.edgeDist < 3.0) continue;
     if (isNearBridge(x, z, 13.0, seed)) continue;
     const pathDist = getPathDistance(x, z, seed);
     if (pathDist < PATH_HALF_WIDTH + 4.5) continue;
@@ -227,11 +227,13 @@ export function generateContinentData(seed = 4207) {
     }
     if (isInHeroSightline(x, z)) continue;
 
-    // Multi-frequency organic forest cluster noise (NO uniform scatter!)
+    // Multi-frequency organic forest cluster noise + denser grove pull near Wetland banks & Lighthouse hills!
+    const nearWetlandBank = rInfo.inWest && rInfo.edgeDist >= 3.0 && rInfo.edgeDist < 52.0;
+    const nearLighthouseHill = Math.hypot(x - 150, z - 880) < 220 && h > 4.2;
     const groveBig = fbm2D(x * 0.0048 + 3.3, z * 0.0048 - 1.9, seed + 503);
     const groveFine = fbm2D(x * 0.015 - 7.1, z * 0.015 + 4.2, seed + 709);
-    const clusterScore = groveBig * 0.68 + groveFine * 0.32;
-    if (clusterScore < 0.36 && attempts < 28000) continue;
+    const clusterScore = groveBig * 0.68 + groveFine * 0.32 + (nearWetlandBank ? 0.25 : 0) + (nearLighthouseHill ? 0.16 : 0);
+    if (clusterScore < 0.36 && attempts < 34000) continue;
 
     const biome = getBiomeAt(x, z, seed).id;
     if (biome === 'coast' && h < 3.4 && rng() < 0.65) continue;
@@ -366,16 +368,21 @@ export function generateContinentData(seed = 4207) {
 
   const fallenLogs = [];
   let lAttempts = 0;
-  while (fallenLogs.length < 95 && lAttempts < 2400) {
+  while (fallenLogs.length < 48 && lAttempts < 2400) {
     lAttempts++;
     const x = (rng() - 0.5) * (WORLD_SIZE - 420);
     const z = (rng() - 0.5) * (WORLD_SIZE - 420);
     const h = getTerrainHeight(x, z, seed);
-    if (h < SEA_LEVEL + 2.0 || h > 40.0) continue;
-    if (isInsideCityOrVillage(x, z, 16.0) || isOnCobbleRoad(x, z, 6.0) || getLakeDepthMask(x, z) > 0.04) continue;
+    if (h < SEA_LEVEL + 3.5 || h > 36.0) continue;
+    if (isInsideCityOrVillage(x, z, 18.0) || isOnCobbleRoad(x, z, 7.0) || getLakeDepthMask(x, z) > 0.04) continue;
+    const rInfoL = getRiverInfo(x, z, seed);
+    if (rInfoL.edgeDist < 12.0) continue;
+    const lBiome = getBiomeAt(x, z, seed).id;
+    // Exclude wetlands & open meadows so no stray dark wood sticks lie out in grass/marsh
+    if (lBiome === 'wetland' || lBiome === 'meadow' || lBiome === 'coast') continue;
     getTerrainNormal(x, z, tmpNorm, seed);
-    if (tmpNorm.y < 0.88) continue;
-    fallenLogs.push({ x, y: h + 0.25, z, len: 3.4 + rng() * 3.8, r: 0.38 + rng() * 0.26, rotY: rng() * Math.PI });
+    if (tmpNorm.y < 0.92) continue;
+    fallenLogs.push({ x, y: h + 0.14, z, len: 2.6 + rng() * 2.4, r: 0.32 + rng() * 0.18, rotY: rng() * Math.PI, nx: tmpNorm.x, ny: tmpNorm.y, nz: tmpNorm.z });
   }
 
   void steepRejected;
@@ -776,10 +783,17 @@ export function createChunkManager(textures, seed = 4207) {
   logGeo.rotateZ(Math.PI * 0.5);
   const logMat = new THREE.MeshLambertMaterial({ map: textures.bark, color: 0x7c6045 });
   const logIM = new THREE.InstancedMesh(logGeo, logMat, Math.max(1, data.fallenLogs.length));
+  const _upAxis = new THREE.Vector3(0, 1, 0);
+  const _logNorm = new THREE.Vector3();
+  const _qSlope = new THREE.Quaternion();
+  const _qYaw = new THREE.Quaternion();
   for (let i = 0; i < data.fallenLogs.length; i++) {
     const l = data.fallenLogs[i];
+    _logNorm.set(l.nx ?? 0, l.ny ?? 1, l.nz ?? 0).normalize();
+    _qSlope.setFromUnitVectors(_upAxis, _logNorm);
+    _qYaw.setFromAxisAngle(_upAxis, l.rotY);
     dummy.position.set(l.x, l.y, l.z);
-    dummy.rotation.set(0, l.rotY, 0);
+    dummy.quaternion.copy(_qSlope).multiply(_qYaw);
     dummy.scale.set(l.len, l.r * 2.0, l.r * 2.0);
     dummy.updateMatrix();
     logIM.setMatrixAt(i, dummy.matrix);

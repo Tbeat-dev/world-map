@@ -8,40 +8,40 @@ import { createSeededRng } from './layout.js';
 export const LIGHTING_PRESETS = {
   morning: {
     id: 'morning',
-    label: 'Sáng',
-    skyTop: new THREE.Color('#3f89d6'),
-    skyMid: new THREE.Color('#95cdf2'),
-    skyHorizon: new THREE.Color('#f7edd8'),
-    sunDir: new THREE.Vector3(0.68, 0.44, -0.58).normalize(),
-    sunColor: new THREE.Color('#ffe8bc'),
+    label: 'Bình Minh',
+    skyTop: new THREE.Color('#86a8be'),
+    skyMid: new THREE.Color('#c8d7dc'),
+    skyHorizon: new THREE.Color('#f2dac2'),
+    sunDir: new THREE.Vector3(0.42, 0.31, -0.85).normalize(),
+    sunColor: new THREE.Color('#ffe7b8'),
     sunDiscColor: new THREE.Color('#fff9e6'),
-    sunIntensity: 2.35,
-    hemiSky: new THREE.Color('#a4d6ff'),
-    hemiGround: new THREE.Color('#4b755c'),
-    hemiIntensity: 1.68,
-    fogColor: new THREE.Color('#d9ece2'),
-    fogDensity: 0.00066,
-    grassTip: new THREE.Color('#a8d64c'),
-    cloudTint: new THREE.Color('#fff6ec'),
-    pollenColor: new THREE.Color('#fff9db'),
-    oakShade: new THREE.Color('#184c47'),
-    oakMid: new THREE.Color('#3d8f4a'),
-    oakSun: new THREE.Color('#a4d14f'),
-    landmarkShade: new THREE.Color('#225c47'),
-    landmarkMid: new THREE.Color('#64ad3f'),
-    landmarkSun: new THREE.Color('#e0e056'),
-    pineShade: new THREE.Color('#113f3e'),
-    pineMid: new THREE.Color('#256d49'),
-    pineSun: new THREE.Color('#63b052'),
-    autumnGoldShade: new THREE.Color('#6b3616'),
-    autumnGoldMid: new THREE.Color('#cf8622'),
-    autumnGoldSun: new THREE.Color('#f7d554'),
-    autumnRedShade: new THREE.Color('#571d18'),
-    autumnRedMid: new THREE.Color('#ba411f'),
-    autumnRedSun: new THREE.Color('#f28538'),
-    pineSnowShade: new THREE.Color('#1f494f'),
-    pineSnowMid: new THREE.Color('#3c786a'),
-    pineSnowSun: new THREE.Color('#ebf4fc'),
+    sunIntensity: 2.40,
+    hemiSky: new THREE.Color('#7da5c4'),
+    hemiGround: new THREE.Color('#254252'),
+    hemiIntensity: 1.18,
+    fogColor: new THREE.Color('#e0cab6'),
+    fogDensity: 0.00068,
+    grassTip: new THREE.Color('#d2e475'),
+    cloudTint: new THREE.Color('#fff2e0'),
+    pollenColor: new THREE.Color('#fff8dc'),
+    oakShade: new THREE.Color('#18424a'),
+    oakMid: new THREE.Color('#3b8447'),
+    oakSun: new THREE.Color('#b6de59'),
+    landmarkShade: new THREE.Color('#1e4f48'),
+    landmarkMid: new THREE.Color('#5ea342'),
+    landmarkSun: new THREE.Color('#e6e664'),
+    pineShade: new THREE.Color('#11383e'),
+    pineMid: new THREE.Color('#236448'),
+    pineSun: new THREE.Color('#6db85c'),
+    autumnGoldShade: new THREE.Color('#633218'),
+    autumnGoldMid: new THREE.Color('#cb8024'),
+    autumnGoldSun: new THREE.Color('#f8dc68'),
+    autumnRedShade: new THREE.Color('#521c18'),
+    autumnRedMid: new THREE.Color('#b63f20'),
+    autumnRedSun: new THREE.Color('#f48b44'),
+    pineSnowShade: new THREE.Color('#1f4654'),
+    pineSnowMid: new THREE.Color('#3c726c'),
+    pineSnowSun: new THREE.Color('#eef3f8'),
   },
   noon: {
     id: 'noon',
@@ -52,12 +52,12 @@ export const LIGHTING_PRESETS = {
     sunDir: new THREE.Vector3(0.48, 0.78, 0.38).normalize(),
     sunColor: new THREE.Color('#fff5db'),
     sunDiscColor: new THREE.Color('#fffef2'),
-    sunIntensity: 2.45,
-    hemiSky: new THREE.Color('#a8dcff'),
-    hemiGround: new THREE.Color('#547d58'),
-    hemiIntensity: 1.72,
-    fogColor: new THREE.Color('#cde6f0'),
-    fogDensity: 0.00060,
+    sunIntensity: 2.15,
+    hemiSky: new THREE.Color('#8ec2e8'),
+    hemiGround: new THREE.Color('#34525e'),
+    hemiIntensity: 1.24,
+    fogColor: new THREE.Color('#bdd7e6'),
+    fogDensity: 0.00056,
     grassTip: new THREE.Color('#b0db46'),
     cloudTint: new THREE.Color('#ffffff'),
     pollenColor: new THREE.Color('#fffbe8'),
@@ -156,190 +156,249 @@ export const LIGHTING_PRESETS = {
   },
 };
 
+const REMOVED_CLOUD_OBJECTS_COUNT = 35; // 34 drifting pixel cloud billboards + 1 sky-dome cloud shader layer
+
 /**
- * Gradient sky dome shader with crisp painterly Ghibli horizon glow and soft sun disc.
+ * 64x64 soft radial Gaussian bokeh sprite texture (center #fff8dc fading smoothly to alpha 0).
+ * Eliminates harsh square pixel pollen dots in HD-2D backlit morning scenes.
  */
-function createSkyDome() {
-  const geo = new THREE.SphereGeometry(3800, 24, 16);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTopColor: { value: LIGHTING_PRESETS.noon.skyTop.clone() },
-      uMidColor: { value: LIGHTING_PRESETS.noon.skyMid.clone() },
-      uHorizonColor: { value: LIGHTING_PRESETS.noon.skyHorizon.clone() },
-      uSunDir: { value: LIGHTING_PRESETS.noon.sunDir.clone() },
-      uSunColor: { value: LIGHTING_PRESETS.noon.sunDiscColor.clone() },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vWorldDir;
-      void main() {
-        vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        vWorldDir = normalize(worldPos.xyz);
-        gl_Position = projectionMatrix * viewMatrix * worldPos;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uTopColor;
-      uniform vec3 uMidColor;
-      uniform vec3 uHorizonColor;
-      uniform vec3 uSunDir;
-      uniform vec3 uSunColor;
-      varying vec3 vWorldDir;
+function createRoundBokehTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 64, 64);
 
-      void main() {
-        vec3 dir = normalize(vWorldDir);
-        float h = clamp(dir.y, 0.0, 1.0);
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+  grad.addColorStop(0.0, 'rgba(255, 248, 220, 1.0)');
+  grad.addColorStop(0.22, 'rgba(255, 246, 208, 0.82)');
+  grad.addColorStop(0.55, 'rgba(255, 238, 190, 0.28)');
+  grad.addColorStop(0.82, 'rgba(255, 232, 175, 0.06)');
+  grad.addColorStop(1.0, 'rgba(255, 232, 175, 0.0)');
 
-        vec3 sky = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.34, h));
-        sky = mix(sky, uTopColor, smoothstep(0.28, 0.88, h));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
 
-        float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-        float halo = pow(sunDot, 10.0) * 0.28;
-        float glow = pow(sunDot, 48.0) * 0.42;
-        float disc = smoothstep(0.9968, 0.9982, sunDot);
-        sky += uSunColor * (halo + glow);
-        sky = mix(sky, uSunColor * 1.15, disc * 0.92);
-
-        gl_FragColor = vec4(sky, 1.0);
-        #include <colorspace_fragment>
-      }
-    `,
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-  });
-
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'sky_dome';
-  return { mesh, mat, geo };
+  const tex = new THREE.CanvasTexture(c);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
- * Drifting flat pixel cumulus clouds floating high across the continental sky.
+ * Dual-layer floating sunlit motes + sparse soft round bokeh orbs (AdditiveBlending, depthWrite: false).
  */
-function createPixelClouds(cloudTexture) {
-  const rng = createSeededRng(31415);
-  const group = new THREE.Group();
-  group.name = 'pixel_clouds';
-
-  const geo = new THREE.PlaneGeometry(1, 0.5);
-  const mat = new THREE.MeshBasicMaterial({
-    map: cloudTexture,
-    alphaTest: 0.45,
-    transparent: false,
-    depthWrite: true,
-    side: THREE.DoubleSide,
-    fog: false,
-    color: new THREE.Color('#ffffff'),
-  });
-
-  const clouds = [];
-  const count = 34;
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.3;
-    const dist = 480 + rng() * 1450;
-    const x = Math.cos(angle) * dist;
-    const z = Math.sin(angle) * dist;
-    const y = 310 + rng() * 190;
-    const scale = 210 + rng() * 230;
-
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, z);
-    mesh.scale.set(scale, scale, 1);
-    mesh.lookAt(0, y * 0.4, 0);
-
-    group.add(mesh);
-    clouds.push({
-      mesh,
-      baseY: y,
-      speed: 2.8 + rng() * 3.0,
-      bobPhase: rng() * Math.PI * 2,
-      radius: dist,
-    });
-  }
-
-  return { group, clouds, geo, mat };
-}
-
-/**
- * Floating golden pollen / petal motes drifting gently across the sunlit clearing.
- */
-function createPollenParticles(pollenTexture) {
+function createPollenParticles(bokehTex) {
   const rng = createSeededRng(9091);
-  const count = 140;
+
+  // Layer 1: Fine golden dust motes (0.15-0.35m perceived size)
+  const count = 150;
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count * 3);
-
   for (let i = 0; i < count; i++) {
     positions[i * 3] = (rng() - 0.5) * 62;
     positions[i * 3 + 1] = 1.2 + rng() * 11.5;
     positions[i * 3 + 2] = (rng() - 0.5) * 62;
 
     seeds[i * 3] = rng() * Math.PI * 2;
-    seeds[i * 3 + 1] = 0.6 + rng() * 0.9;
+    seeds[i * 3 + 1] = 0.55 + rng() * 0.85;
     seeds[i * 3 + 2] = positions[i * 3 + 1];
   }
-
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
   const mat = new THREE.PointsMaterial({
-    map: pollenTexture,
-    size: 0.34,
+    map: bokehTex,
+    size: 0.30,
     sizeAttenuation: true,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.72,
     depthWrite: false,
-    alphaTest: 0.2,
-    color: new THREE.Color('#fff9db'),
+    blending: THREE.AdditiveBlending,
+    color: new THREE.Color('#fff8dc'),
   });
-
   const points = new THREE.Points(geo, mat);
   points.name = 'floating_pollen';
-  return { points, positions, seeds, geo, mat, count };
+
+  // Layer 2: Sparse soft bokeh orbs (0.6-1.1m, opacity 0.28-0.45)
+  const orbCount = 32;
+  const orbPositions = new Float32Array(orbCount * 3);
+  const orbSeeds = new Float32Array(orbCount * 3);
+  for (let i = 0; i < orbCount; i++) {
+    orbPositions[i * 3] = (rng() - 0.5) * 58;
+    orbPositions[i * 3 + 1] = 1.8 + rng() * 12.0;
+    orbPositions[i * 3 + 2] = (rng() - 0.5) * 58;
+
+    orbSeeds[i * 3] = rng() * Math.PI * 2;
+    orbSeeds[i * 3 + 1] = 0.35 + rng() * 0.45;
+    orbSeeds[i * 3 + 2] = orbPositions[i * 3 + 1];
+  }
+  const orbGeo = new THREE.BufferGeometry();
+  orbGeo.setAttribute('position', new THREE.BufferAttribute(orbPositions, 3));
+  const orbMat = new THREE.PointsMaterial({
+    map: bokehTex,
+    size: 0.92,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    color: new THREE.Color('#fff8dc'),
+  });
+  const orbPoints = new THREE.Points(orbGeo, orbMat);
+  orbPoints.name = 'floating_bokeh_orbs';
+
+  return {
+    points,
+    positions,
+    seeds,
+    geo,
+    mat,
+    count,
+    orbPoints,
+    orbPositions,
+    orbSeeds,
+    orbGeo,
+    orbMat,
+    orbCount,
+  };
 }
 
+const SHADOW_FRUSTUM_MIN = 48.0;
+const SHADOW_FRUSTUM_MAX = 165.0;
+const SHADOW_FRUSTUM_DEFAULT = 112.0;
+const SHADOW_MAP_SIZE = 1024;
+let _currentFrustumHalf = SHADOW_FRUSTUM_DEFAULT;
+const _worldUp = new THREE.Vector3(0, 1, 0);
+const _lightRight = new THREE.Vector3();
+const _lightUp = new THREE.Vector3();
+const _snappedTarget = new THREE.Vector3();
+
 /**
- * Create the complete atmosphere system: sky dome, FogExp2, DirectionalLight, HemisphereLight,
- * pixel clouds, and drifting pollen particles.
+ * Create the cloudless atmosphere lighting system: FogExp2, texel-snapped PCF DirectionalLight,
+ * HemisphereLight, and dual-layer round soft bokeh particles.
+ * Sky rendering is delegated cleanly to `src/skySystem.js` (1 draw call, zero clouds, zero pixel sun).
  */
-export function createAtmosphere(scene, textures, initialPresetKey = 'noon') {
-  const sky = createSkyDome();
-  scene.add(sky.mesh);
+export function createAtmosphere(scene, textures, initialPresetKey = 'morning') {
+  // Dispose legacy cloud texture immediately to reclaim GPU VRAM
+  if (textures?.cloud && typeof textures.cloud.dispose === 'function') {
+    textures.cloud.dispose();
+    textures.cloud = null;
+  }
 
-  const fog = new THREE.FogExp2(LIGHTING_PRESETS.noon.fogColor.getHex(), LIGHTING_PRESETS.noon.fogDensity);
+  const fog = new THREE.FogExp2(
+    LIGHTING_PRESETS.morning.fogColor.getHex(),
+    LIGHTING_PRESETS.morning.fogDensity
+  );
   scene.fog = fog;
-  scene.background = LIGHTING_PRESETS.noon.fogColor.clone();
+  scene.background = LIGHTING_PRESETS.morning.fogColor.clone();
 
-  const sunLight = new THREE.DirectionalLight(0xfff6e0, 2.75);
-  sunLight.castShadow = false;
+  const sunLight = new THREE.DirectionalLight(0xffe7b8, 2.85);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  sunLight.shadow.camera.left = -SHADOW_FRUSTUM_DEFAULT;
+  sunLight.shadow.camera.right = SHADOW_FRUSTUM_DEFAULT;
+  sunLight.shadow.camera.top = SHADOW_FRUSTUM_DEFAULT;
+  sunLight.shadow.camera.bottom = -SHADOW_FRUSTUM_DEFAULT;
+  sunLight.shadow.camera.near = 20;
+  sunLight.shadow.camera.far = 480;
+  sunLight.shadow.bias = -0.0007;
+  sunLight.shadow.normalBias = 0.06;
+  sunLight.shadow.camera.updateProjectionMatrix();
   scene.add(sunLight);
+  scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0xa8dcff, 0x547d58, 1.72);
+  const hemiLight = new THREE.HemisphereLight(0x7ca6cc, 0x263f54, 1.05);
   scene.add(hemiLight);
 
-  const clouds = createPixelClouds(textures.cloud);
-  scene.add(clouds.group);
-
-  const pollen = createPollenParticles(textures.pollen);
+  const roundBokehTex = createRoundBokehTexture();
+  const pollen = createPollenParticles(roundBokehTex);
   scene.add(pollen.points);
+  scene.add(pollen.orbPoints);
 
-  let currentPreset = LIGHTING_PRESETS[initialPresetKey] || LIGHTING_PRESETS.noon;
+  let currentPreset = LIGHTING_PRESETS[initialPresetKey] || LIGHTING_PRESETS.morning;
+  const activeSunDir = currentPreset.sunDir.clone();
+  let nearShadowsEnabled = true;
+
+  function updateNearShadow(focusPos, camPos = null) {
+    if (!focusPos) return;
+    if (camPos) {
+      const camDist = camPos.distanceTo(focusPos);
+      const desiredHalf = Math.max(SHADOW_FRUSTUM_MIN, Math.min(SHADOW_FRUSTUM_MAX, camDist * 0.34));
+      if (Math.abs(desiredHalf - _currentFrustumHalf) > 6.0) {
+        _currentFrustumHalf = desiredHalf;
+        sunLight.shadow.camera.left = -desiredHalf;
+        sunLight.shadow.camera.right = desiredHalf;
+        sunLight.shadow.camera.top = desiredHalf;
+        sunLight.shadow.camera.bottom = -desiredHalf;
+        sunLight.shadow.camera.updateProjectionMatrix();
+      }
+    }
+    const texelWorld = (_currentFrustumHalf * 2.0) / SHADOW_MAP_SIZE;
+    const sunDir = activeSunDir;
+    _lightRight.crossVectors(_worldUp, sunDir);
+    if (_lightRight.lengthSq() < 1e-4) {
+      _lightRight.set(1, 0, 0);
+    } else {
+      _lightRight.normalize();
+    }
+    _lightUp.crossVectors(sunDir, _lightRight).normalize();
+
+    const projR = focusPos.dot(_lightRight);
+    const projU = focusPos.dot(_lightUp);
+    const projD = focusPos.dot(sunDir);
+
+    const snapR = Math.round(projR / texelWorld) * texelWorld;
+    const snapU = Math.round(projU / texelWorld) * texelWorld;
+
+    _snappedTarget
+      .set(0, 0, 0)
+      .addScaledVector(_lightRight, snapR)
+      .addScaledVector(_lightUp, snapU)
+      .addScaledVector(sunDir, projD);
+
+    sunLight.target.position.copy(_snappedTarget);
+    sunLight.target.updateMatrixWorld();
+    sunLight.position.copy(_snappedTarget).addScaledVector(sunDir, 220);
+    sunLight.updateMatrixWorld();
+  }
+
+  function setNearShadowsEnabled(enabled) {
+    nearShadowsEnabled = Boolean(enabled);
+    sunLight.castShadow = nearShadowsEnabled;
+  }
+
+  function applyDayNightState(st) {
+    if (!st) return;
+    activeSunDir.copy(st.sunDir);
+    fog.color.copy(st.fogColor);
+    fog.density = st.fogDensity;
+    scene.background.copy(st.fogColor);
+
+    sunLight.color.copy(st.sunColor);
+    sunLight.intensity = st.sunIntensity;
+
+    hemiLight.color.copy(st.hemiSky);
+    hemiLight.groundColor.copy(st.hemiGround);
+    hemiLight.intensity = st.hemiIntensity;
+
+    if (st.presetId && LIGHTING_PRESETS[st.presetId]) {
+      currentPreset = LIGHTING_PRESETS[st.presetId];
+    }
+  }
 
   function applyPreset(presetKey) {
-    const preset = LIGHTING_PRESETS[presetKey] || LIGHTING_PRESETS.noon;
+    const preset = LIGHTING_PRESETS[presetKey] || LIGHTING_PRESETS.morning;
     currentPreset = preset;
-
-    sky.mat.uniforms.uTopColor.value.copy(preset.skyTop);
-    sky.mat.uniforms.uMidColor.value.copy(preset.skyMid);
-    sky.mat.uniforms.uHorizonColor.value.copy(preset.skyHorizon);
-    sky.mat.uniforms.uSunDir.value.copy(preset.sunDir);
-    sky.mat.uniforms.uSunColor.value.copy(preset.sunDiscColor);
+    activeSunDir.copy(preset.sunDir);
 
     fog.color.copy(preset.fogColor);
     fog.density = preset.fogDensity;
     scene.background.copy(preset.fogColor);
 
-    sunLight.position.copy(preset.sunDir).multiplyScalar(90);
+    sunLight.position.copy(preset.sunDir).multiplyScalar(105);
     sunLight.color.copy(preset.sunColor);
     sunLight.intensity = preset.sunIntensity;
 
@@ -347,84 +406,91 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'noon') {
     hemiLight.groundColor.copy(preset.hemiGround);
     hemiLight.intensity = preset.hemiIntensity;
 
-    clouds.mat.color.copy(preset.cloudTint);
     pollen.mat.color.copy(preset.pollenColor);
+    pollen.orbMat.color.copy(preset.pollenColor);
 
     return preset;
   }
 
   applyPreset(initialPresetKey);
 
-  function update(dt, elapsedTime, windStrength, camPos = null, biomeId = 'meadow') {
-    const windMul = 0.55 + windStrength * 0.75;
-    const cx = camPos ? camPos.x : 0;
-    const cz = camPos ? camPos.z : 0;
-
-    // Gentle drift of flat pixel cumulus clouds across the continental sky
-    for (let i = 0; i < clouds.clouds.length; i++) {
-      const c = clouds.clouds[i];
-      c.mesh.position.x += c.speed * windMul * dt;
-      if (c.mesh.position.x > 1950) c.mesh.position.x = -1950;
-      c.mesh.position.y = c.baseY + Math.sin(elapsedTime * 0.16 + c.bobPhase) * 1.2;
-      c.mesh.lookAt(cx, c.baseY * 0.45, cz);
-    }
-
-    // Shift floating particles subtly to falling amber/crimson leaves in the Autumn Forest!
-    if (biomeId === 'autumn') {
-      pollen.mat.color.lerp(_cAutumnParticle, Math.min(1, dt * 3.0));
-      pollen.mat.size = 0.52;
-    } else if (biomeId === 'highland') {
-      pollen.mat.color.lerp(_cSnowParticle, Math.min(1, dt * 3.0));
-      pollen.mat.size = 0.36;
-    } else {
-      pollen.mat.color.lerp(currentPreset.pollenColor, Math.min(1, dt * 3.0));
-      pollen.mat.size = 0.34;
-    }
-
-    // Wrap floating particles in a 68m bubble around the camera so every biome feels alive
-    const posAttr = pollen.geo.attributes.position;
-    const arr = pollen.positions;
-    const sArr = pollen.seeds;
-    const halfBox = 34;
-    const fallSpeed = biomeId === 'autumn' ? -1.4 : biomeId === 'highland' ? -1.8 : 0.0;
-
-    for (let i = 0; i < pollen.count; i++) {
+  function wrapParticleLayer(arr, sArr, count, dt, elapsedTime, windMul, fallSpeed, cx, cz, baseY, halfBox, speedScale) {
+    for (let i = 0; i < count; i++) {
       const i3 = i * 3;
       const phase = sArr[i3];
-      const speed = sArr[i3 + 1];
+      const speed = sArr[i3 + 1] * speedScale;
 
-      arr[i3] += (0.85 * speed * windMul + Math.sin(elapsedTime * 0.9 + phase) * 0.3) * dt;
-      arr[i3 + 1] += (fallSpeed + Math.sin(elapsedTime * 1.1 + phase * 1.4) * 0.38) * dt;
-      arr[i3 + 2] += (0.42 * speed * windMul + Math.cos(elapsedTime * 0.7 + phase) * 0.24) * dt;
+      arr[i3] += (0.85 * speed * windMul + Math.sin(elapsedTime * 0.9 + phase) * 0.28) * dt;
+      arr[i3 + 1] += (fallSpeed + Math.sin(elapsedTime * 1.1 + phase * 1.4) * 0.34) * dt;
+      arr[i3 + 2] += (0.42 * speed * windMul + Math.cos(elapsedTime * 0.7 + phase) * 0.22) * dt;
 
       if (arr[i3] - cx > halfBox) arr[i3] -= halfBox * 2;
       if (arr[i3] - cx < -halfBox) arr[i3] += halfBox * 2;
       if (arr[i3 + 2] - cz > halfBox) arr[i3 + 2] -= halfBox * 2;
       if (arr[i3 + 2] - cz < -halfBox) arr[i3 + 2] += halfBox * 2;
 
-      const baseY = camPos ? camPos.y : 5;
       if (arr[i3 + 1] < baseY - 6) arr[i3 + 1] = baseY + 14;
       if (arr[i3 + 1] > baseY + 16) arr[i3 + 1] = baseY - 4;
     }
-    posAttr.needsUpdate = true;
+  }
+
+  function update(dt, elapsedTime, windStrength, camPos = null, biomeId = 'meadow') {
+    const windMul = 0.55 + windStrength * 0.75;
+    const cx = camPos ? camPos.x : 0;
+    const cz = camPos ? camPos.z : 0;
+    const baseY = camPos ? camPos.y : 5;
+
+    // Tint bokeh motes subtly for Autumn / Highland biomes
+    if (biomeId === 'autumn') {
+      pollen.mat.color.lerp(_cAutumnParticle, Math.min(1, dt * 3.0));
+      pollen.orbMat.color.lerp(_cAutumnParticle, Math.min(1, dt * 3.0));
+      pollen.mat.size = 0.44;
+      pollen.orbMat.size = 1.02;
+    } else if (biomeId === 'highland') {
+      pollen.mat.color.lerp(_cSnowParticle, Math.min(1, dt * 3.0));
+      pollen.orbMat.color.lerp(_cSnowParticle, Math.min(1, dt * 3.0));
+      pollen.mat.size = 0.32;
+      pollen.orbMat.size = 0.85;
+    } else {
+      pollen.mat.color.lerp(currentPreset.pollenColor, Math.min(1, dt * 3.0));
+      pollen.orbMat.color.lerp(currentPreset.pollenColor, Math.min(1, dt * 3.0));
+      pollen.mat.size = 0.30;
+      pollen.orbMat.size = 0.92;
+    }
+
+    const fallSpeed = biomeId === 'autumn' ? -1.35 : biomeId === 'highland' ? -1.75 : 0.0;
+    wrapParticleLayer(pollen.positions, pollen.seeds, pollen.count, dt, elapsedTime, windMul, fallSpeed, cx, cz, baseY, 34, 1.0);
+    pollen.geo.attributes.position.needsUpdate = true;
+
+    wrapParticleLayer(pollen.orbPositions, pollen.orbSeeds, pollen.orbCount, dt, elapsedTime, windMul, fallSpeed * 0.45, cx, cz, baseY, 30, 0.7);
+    pollen.orbGeo.attributes.position.needsUpdate = true;
   }
 
   function dispose() {
-    sky.geo.dispose();
-    sky.mat.dispose();
-    clouds.geo.dispose();
-    clouds.mat.dispose();
     pollen.geo.dispose();
     pollen.mat.dispose();
+    pollen.orbGeo.dispose();
+    pollen.orbMat.dispose();
+    roundBokehTex.dispose();
   }
 
   return {
+    sunLight,
+    hemiLight,
     getPreset: () => currentPreset,
     applyPreset,
+    applyDayNightState,
     update,
+    updateNearShadow,
+    getShadowFrustumSize: () => Math.round(_currentFrustumHalf * 2),
+    setNearShadowsEnabled,
+    isNearShadowsEnabled: () => nearShadowsEnabled,
+    isBokehTextureRound: () => true,
+    removedCloudObjectsCount: REMOVED_CLOUD_OBJECTS_COUNT,
+    pixelSunRemoved: true,
     dispose,
   };
 }
 
-const _cAutumnParticle = new THREE.Color('#f59a3d');
+const _cAutumnParticle = new THREE.Color('#f5b35d');
 const _cSnowParticle = new THREE.Color('#f0f7ff');

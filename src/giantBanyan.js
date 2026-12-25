@@ -508,7 +508,9 @@ export function createGiantBanyan(textures, seed = 1337) {
     const bench = new THREE.Group();
     bench.position.set(-8.5, 0, 19.5);
     bench.rotation.y = 0.65;
-    bench.add(Object.assign(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 0.32, 1.15)), matStoneMoss), { position: new THREE.Vector3(0, 0.68, 0) }));
+    const benchSeat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 0.32, 1.15)), matStoneMoss);
+    benchSeat.position.set(0, 0.68, 0);
+    bench.add(benchSeat);
     for (const lx of [-1.8, 1.8]) {
       const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, 0.68, 0.95)), matStoneDark);
       leg.position.set(lx, 0.34, 0);

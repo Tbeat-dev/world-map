@@ -108,8 +108,8 @@ function smoothTerrace(t, steps = 2.0) {
   const scaled = s * steps;
   const idx = Math.floor(scaled);
   const frac = scaled - idx;
-  // Steep riser with softer flat shelf transition
-  const riser = smoothstep(0.10, 0.72, frac);
+  // Wide smooth riser prevents faceted vertical ribbing along curved cliff walls
+  const riser = smoothstep(0.05, 0.90, frac);
   return (idx + riser) / steps;
 }
 
@@ -123,8 +123,9 @@ function getLakeCliffHeight(x, z, seed) {
   const baseDist = Math.hypot(dx, dz);
   if (baseDist < 515 || baseDist > 960 || dz > 280) return 0;
 
-  const warpX = (fbmCliff2D(x * 0.0028 + 1.7, z * 0.0028 - 3.3, seed + 611) - 0.5) * 165.0;
-  const warpZ = (fbmCliff2D(x * 0.0028 - 4.9, z * 0.0028 + 2.1, seed + 719) - 0.5) * 165.0;
+  // Low-frequency smooth domain warp (no high-freq octave ringing on cliff rims)
+  const warpX = (fbm2D(x * 0.0024 + 1.7, z * 0.0024 - 3.3, seed + 611) - 0.5) * 155.0;
+  const warpZ = (fbm2D(x * 0.0024 - 4.9, z * 0.0024 + 2.1, seed + 719) - 0.5) * 155.0;
   const wx = dx + warpX;
   const wz = dz + warpZ;
   const warpedDist = Math.hypot(wx * 0.96, wz * 1.02);
@@ -136,20 +137,22 @@ function getLakeCliffHeight(x, z, seed) {
   const arcMask = clamp01(Math.max(backArc, westArc * 0.92)) * watchpostNotch;
   if (arcMask < 0.002) return 0;
 
-  const ridgeEdgeNoise = (fbmCliff2D(x * 0.0036 + 8.3, z * 0.0036 - 6.1, seed + 907) - 0.5) * 86.0;
-  const innerToe = 562.0 + ridgeEdgeNoise * 0.5;
-  // Wide smoothstep band (~68m >= 12 cell widths) guarantees velvety cliffs with ZERO triangle zig-zags
-  const crestStart = innerToe + 68.0;
+  const ridgeEdgeNoise = (fbm2D(x * 0.0030 + 8.3, z * 0.0030 - 6.1, seed + 907) - 0.5) * 78.0;
+  const innerToe = 556.0 + ridgeEdgeNoise * 0.48;
+  // Wide smoothstep band (84m >> 3.0 * cellSize) guarantees silky curved cliffs with ZERO vertical ribbing
+  const crestStart = innerToe + 84.0;
   const outerDrop = 865.0 + ridgeEdgeNoise * 0.42;
 
   const riseT = smoothstep(innerToe, crestStart, warpedDist);
   const backFall = 1.0 - smoothstep(outerDrop - 90.0, outerDrop + 60.0, warpedDist);
   const northMerge = smoothstep(-480, -710, z);
-  const rawEnv = clamp01(riseT * Math.max(backFall, northMerge * 0.85) * arcMask);
+  const westRiverZ = getWestRiverCenterZ(x, seed);
+  const westCorridorMask = x < -440 ? smoothstep(28.0, 92.0, Math.abs(z - westRiverZ)) : 1.0;
+  const rawEnv = clamp01(riseT * Math.max(backFall, northMerge * 0.85) * arcMask * westCorridorMask);
   if (rawEnv < 0.002) return 0;
 
-  const terraced = lerp(rawEnv, smoothTerrace(rawEnv, 2.0), 0.62);
-  const plateauNoise = (fbmCliff2D(x * 0.0052 - 2.4, z * 0.0052 + 5.7, seed + 1231) - 0.5) * 9.5;
+  const terraced = lerp(rawEnv, smoothTerrace(rawEnv, 2.0), 0.45);
+  const plateauNoise = (fbmCliff2D(x * 0.0044 - 2.4, z * 0.0044 + 5.7, seed + 1231) - 0.5) * 8.5;
   const crestHeight = 40.0 + backArc * 10.5 + plateauNoise;
 
   return terraced * crestHeight;
@@ -201,42 +204,43 @@ export function getContinentalMask(x, z, seed = activeSeed) {
 
 export function getMainRiverCenterX(z, seed = activeSeed) {
   const phase = (seed % 997) * 0.0025;
+  // Gentle westward bow around Watchpost village (660, -290) so village stays dry & connected
+  const watchBend = Math.exp(-Math.pow((z + 310) / 145, 2.0)) * -102.0;
   return (
     610 +
-    Math.sin(z * 0.0038 + 0.65 + phase) * 68 +
-    Math.sin(z * 0.011 - 1.1) * 22 +
+    Math.sin(z * 0.0038 + 0.65 + phase) * 62 +
+    Math.sin(z * 0.009 - 1.1) * 16 +
+    watchBend +
     (z > 300 ? (z - 300) * 0.14 : 0)
   );
 }
 
 export function getWestRiverCenterZ(x, seed = activeSeed) {
   const phase = (seed % 787) * 0.003;
+  // Smooth continuous path feeding directly through the wetland pond at (-760, 95)
+  const pondPull = Math.exp(-Math.pow((x + 760) / 180, 2.0)) * 68.0;
   return (
     90 +
-    Math.sin(x * 0.0048 + 0.8 + phase) * 82 +
-    Math.cos(x * 0.013 - 0.5) * 26
+    Math.sin(x * 0.0044 + 0.8 + phase) * 58 +
+    pondPull
   );
 }
 
 export function getRiverInfo(x, z, seed = activeSeed) {
   let dMain = Infinity;
-  let wMain = RIVER_HALF_WIDTH + 4.5;
-  let mainSourceRamp = 1.0;
+  let wMain = RIVER_HALF_WIDTH + 5.0;
   if (z > -620 && z < 1180) {
     const rcx = getMainRiverCenterX(z, seed);
     const rcx2 = getMainRiverCenterX(z + 2.0, seed);
     const slope = (rcx2 - rcx) * 0.5;
     dMain = Math.abs(x - rcx) / Math.sqrt(1 + slope * slope);
     if (z > 520) wMain += smoothstep(520, 1020, z) * 28.0;
-    if (z < -340) {
-      wMain -= smoothstep(-340, -620, z) * 8.0;
-      mainSourceRamp = smoothstep(-620, -340, z);
-    }
+    if (z < -380) wMain -= smoothstep(-380, -620, z) * 5.0;
   }
 
   let dWest = Infinity;
-  const wWest = RIVER_HALF_WIDTH - 0.8;
-  if (x < -460 && x > -1260) {
+  const wWest = RIVER_HALF_WIDTH + 1.5;
+  if (x < -420 && x > -1260) {
     const rcz = getWestRiverCenterZ(x, seed);
     const rcz2 = getWestRiverCenterZ(x + 2.0, seed);
     const slope = (rcz2 - rcz) * 0.5;
@@ -247,43 +251,48 @@ export function getRiverInfo(x, z, seed = activeSeed) {
   const pondDist = Math.hypot((x + 760) * 0.84, (z - 95) * 1.12);
   const pondRadius = 82.0;
 
+  // Northern highland spring source pond feeding the continuous Main River
+  const springX = getMainRiverCenterX(-580, seed);
+  const springDist = Math.hypot(x - springX, (z + 585) * 0.95);
+  const springRadius = 38.0;
+
   const mainFrac = dMain / wMain;
   const westFrac = dWest / wWest;
   const pondFrac = pondDist / pondRadius;
+  const springFrac = springDist / springRadius;
 
-  const minFrac = Math.min(mainFrac, westFrac, pondFrac);
+  const minFrac = Math.min(mainFrac, westFrac, pondFrac, springFrac);
   const distToEdge =
     minFrac === mainFrac
       ? dMain - wMain
       : minFrac === westFrac
         ? dWest - wWest
-        : pondDist - pondRadius;
+        : minFrac === pondFrac
+          ? pondDist - pondRadius
+          : springDist - springRadius;
 
   return {
     frac: minFrac,
     edgeDist: distToEdge,
-    carveScale: minFrac === mainFrac ? mainSourceRamp : 1.0,
-    inMain: mainFrac < 1.25,
+    carveScale: 1.0, // 100% continuous channel from spring/pond to ocean!
+    inMain: mainFrac < 1.25 || springFrac < 1.15,
     inWest: westFrac < 1.25 || pondFrac < 1.15,
-    isPond: pondFrac < 1.15,
+    isPond: pondFrac < 1.15 || springFrac < 1.15,
   };
 }
 
 /**
  * Secondary dirt trail curves guiding explorers between wild meadows & regions.
+ * Periodic high-frequency sin() wobble REMOVED so road margins stay crisp and organic.
  */
 export function getPathCenterX(z, seed = activeSeed) {
   const phase = (seed % 997) * 0.002;
-  return (
-    Math.sin(z * 0.011 + 0.35 + phase * 0.4) * 38.0 +
-    Math.sin(z * 0.028 - 0.9) * 10.0 +
-    12.0
-  );
+  return Math.sin(z * 0.0048 + 0.35 + phase * 0.4) * 32.0 + 12.0;
 }
 
 export function getCrossRoadCenterZ(x, seed = activeSeed) {
   const phase = (seed % 619) * 0.002;
-  return 18 + Math.sin(x * 0.0085 + phase) * 26.0 + Math.cos(x * 0.022) * 7.5;
+  return 18 + Math.sin(x * 0.0042 + phase) * 20.0;
 }
 
 export function getPathDistance(x, z, seed = activeSeed) {
@@ -321,7 +330,26 @@ function getBaseLandHeight(x, z, seed) {
   const nDetail = valueNoise2D(x * 0.026 - 3.2, z * 0.026 + 5.1, seed + 311) - 0.5;
   const nMicro = valueNoise2D(x * 0.068 + 1.4, z * 0.068 - 2.9, seed + 709) - 0.5;
 
-  let landH = 6.2 + nBroad * 28.0 + nHills * 12.5 + nDetail * 2.8 + nMicro * 0.65;
+  // Dramatic 95..124m Northern Alpine Mountain Range rising behind the Cathedral!
+  const northMask = smoothstep(-490, -780, z) * smoothstep(0.14, 0.72, mask);
+  const peakMask = smoothstep(0.16, 0.60, mask);
+  const ridgeNoise = Math.max(0, 1.0 - Math.abs(valueNoise2D(x * 0.0034 + 2.2, z * 0.0034 - 1.7, seed + 505) - 0.5) * 2.0);
+
+  const peakMain = (1.0 - smoothstep(45, 420, Math.hypot(x + 36, z + 930))) * 74.0;
+  const peakWest = (1.0 - smoothstep(45, 370, Math.hypot(x + 480, z + 790))) * 58.0;
+  const peakEast = (1.0 - smoothstep(45, 380, Math.hypot(x - 420, z + 810))) * 60.0;
+  const peakFarW = (1.0 - smoothstep(40, 320, Math.hypot(x + 760, z + 610))) * 44.0;
+  const peakHeight = Math.max(peakMain, peakWest, peakEast, peakFarW) * peakMask;
+
+  // Suppress high-frequency micro-noise inside steep mountain/cliff slopes to stop vertical grid ribbing
+  const slopeZone = clamp01(Math.max(
+    northMask,
+    smoothstep(4.0, 26.0, peakHeight),
+    smoothstep(450, 720, x) * 0.75
+  ));
+  const detailAmp = 1.0 - slopeZone * 0.88;
+
+  let landH = 6.2 + nBroad * 28.0 + nHills * 12.5 + nDetail * 2.8 * detailAmp + nMicro * 0.65 * (1.0 - slopeZone);
 
   // Gentle meadow basin framing south Cider Lake & Windrise view
   const meadowDist = Math.hypot(x - 140, z - 460);
@@ -329,26 +357,15 @@ function getBaseLandHeight(x, z, seed) {
   landH = lerp(landH, 5.0 + nHills * 3.8 + nDetail * 0.9, meadowFlat * 0.65);
 
   // Rolling sightline hills dividing Meadow, Dawn Winery, Autumn Forest, and Coast
-  const ridgeDivideSW = (1.0 - smoothstep(45, 220, Math.hypot(x + 390, z - 320))) * 18.0;
-  const ridgeDivideSE = (1.0 - smoothstep(55, 250, Math.hypot(x - 390, z - 780))) * 24.0;
-  const ridgeAutumn = (1.0 - smoothstep(65, 320, Math.hypot(x - 910, z - 210))) * 26.0;
+  const ridgeDivideSW = (1.0 - smoothstep(50, 225, Math.hypot(x + 390, z - 320))) * 18.0;
+  const ridgeDivideSE = (1.0 - smoothstep(60, 255, Math.hypot(x - 390, z - 780))) * 24.0;
+  const ridgeAutumn = (1.0 - smoothstep(70, 325, Math.hypot(x - 910, z - 210))) * 26.0;
   const ridgeEast = smoothstep(460, 760, x) * (1 - smoothstep(-280, -640, z) * 0.5) * (10.5 + Math.max(0, nBroad) * 28.0 + Math.abs(nHills) * 12.0);
   landH += ridgeDivideSW + ridgeDivideSE + ridgeAutumn + ridgeEast;
 
   // Western Wetland basin gently depressed near pond level
   const westBasin = smoothstep(-510, -780, x) * (1 - smoothstep(240, 520, Math.abs(z - 95)));
   landH = lerp(landH, 2.4 + nDetail * 1.4, westBasin * 0.72);
-
-  // Dramatic 95..124m Northern Alpine Mountain Range rising behind the Cathedral!
-  const northMask = smoothstep(-490, -780, z) * smoothstep(0.14, 0.72, mask);
-  const peakMask = smoothstep(0.16, 0.60, mask);
-  const ridgeNoise = Math.max(0, 1.0 - Math.abs(valueNoise2D(x * 0.0038 + 2.2, z * 0.0038 - 1.7, seed + 505) - 0.5) * 2.15);
-
-  const peakMain = (1.0 - smoothstep(40, 410, Math.hypot(x + 36, z + 930))) * 74.0;
-  const peakWest = (1.0 - smoothstep(40, 360, Math.hypot(x + 480, z + 790))) * 58.0;
-  const peakEast = (1.0 - smoothstep(40, 370, Math.hypot(x - 420, z + 810))) * 60.0;
-  const peakFarW = (1.0 - smoothstep(35, 310, Math.hypot(x + 760, z + 610))) * 44.0;
-  const peakHeight = Math.max(peakMain, peakWest, peakEast, peakFarW) * peakMask;
 
   const mountainLift =
     northMask * (14.0 + ridgeNoise * 18.0 + Math.max(0, nHills + 0.25) * 11.0) +
@@ -366,38 +383,159 @@ function getBaseLandHeight(x, z, seed) {
 }
 
 /**
- * Pure single-source-of-truth terrain elevation function for the 1920x1920m continent.
+ * Pure raw terrain height BEFORE settlement flattening & river carving.
+ * Used by POI flattening checks so no crater is ever carved from hardcoded low targetY.
  */
-export function getTerrainHeight(x, z, seed = activeSeed) {
+export function getRawTerrainHeight(x, z, seed = activeSeed) {
   let h = getBaseLandHeight(x, z, seed);
-
-  const cityDist = Math.hypot(x - CITY_CENTER.x, z - CITY_CENTER.z);
-  const rInfo = getRiverInfo(x, z, seed);
-  if (rInfo.frac < 1.55 && cityDist > CITY_ISLAND_RADIUS + 8.0 && !isInsideCityOrVillage(x, z, 6.0)) {
-    const carveT = (1.0 - smoothstep(0.48, 1.48, rInfo.frac)) * (rInfo.carveScale ?? 1.0);
-    const bedDepth = rInfo.isPond ? -3.4 : -2.6;
-    const targetBed = Math.min(bedDepth, h - 4.2);
-    h = lerp(h, targetBed, carveT);
-  }
-
-  if (h > 1.0 && rInfo.frac > 1.15 && !isInsideCityOrVillage(x, z, 4.0)) {
-    const pDist = getPathDistance(x, z, seed);
-    if (pDist < PATH_HALF_WIDTH + 2.4) {
-      const pT = 1.0 - smoothstep(0.8, PATH_HALF_WIDTH + 2.4, pDist);
-      h -= pT * 0.28;
-    }
-  }
-
-  // Add organic domain-warped terraced cliffs framing Cider Lake directly in heightmap
   const lakeCliffH = getLakeCliffHeight(x, z, seed);
   if (lakeCliffH > 0.01) {
     h = Math.max(h, 4.2 + lakeCliffH);
   }
+  return h;
+}
 
-  // Flatten Cider Lake moat, 320m 3-tier citadel, Windrise, 3 villages, 10 POIs & cobblestone roads
-  h = getSettlementFlatten(x, z, h);
+/**
+ * Compute crisp Lighthouse Cape headland SDF (<0 land, >0 ocean) shared with water.js.
+ */
+export function getLighthouseCapeSDF(x, z) {
+  const dx = (x - 150) / 56.0;
+  const dz = (z - 982) / 52.0;
+  // Slightly stretched southward toward lighthouse plinth (150, 995)
+  const d = Math.hypot(dx, dz) - 1.0;
+  return d * 54.0;
+}
+
+/**
+ * Pure single-source-of-truth terrain elevation function for the 2800x2800m continent.
+ * Rivers are carved AFTER cliff/settlement passes so NO terrain hill ever severs mid-stream!
+ */
+export function getTerrainHeight(x, z, seed = activeSeed) {
+  let h = getRawTerrainHeight(x, z, seed);
+
+  // Subtle Lighthouse headland shelf with crisp 4-6m shoreline drop (+1.0m -> -2.5m)
+  const capeSdf = getLighthouseCapeSDF(x, z);
+  if (capeSdf < 26.0 && z > 880) {
+    const capeDrop = smoothstep(-5.0, 2.5, capeSdf);
+    const capeH = lerp(2.85, -2.5, capeDrop);
+    const capeW = 1.0 - smoothstep(10.0, 26.0, capeSdf);
+    h = lerp(h, capeH, capeW * smoothstep(880, 940, z));
+  }
+
+  // Smooth shallow footpath depression outside rivers & settlements
+  const rInfoPre = getRiverInfo(x, z, seed);
+  if (h > 1.0 && rInfoPre.frac > 1.25 && !isInsideCityOrVillage(x, z, 4.0)) {
+    const pDist = getPathDistance(x, z, seed);
+    if (pDist < PATH_HALF_WIDTH + 2.4) {
+      const pT = 1.0 - smoothstep(0.8, PATH_HALF_WIDTH + 2.4, pDist);
+      h -= pT * 0.22;
+    }
+  }
+
+  // Flatten Cider Lake moat, 320m 3-tier citadel, Windrise, 3 villages, 10 POIs & wide cobblestone roads
+  h = getSettlementFlatten(x, z, h, (sx, sz) => getRawTerrainHeight(sx, sz, seed));
+
+  // Carve Main River, Spring Source, West River & Wetland Pond 100% CONTINUOUSLY with smooth banks >= 14m!
+  const cityDist = Math.hypot(x - CITY_CENTER.x, z - CITY_CENTER.z);
+  const rInfo = getRiverInfo(x, z, seed);
+  if (cityDist > CITY_ISLAND_RADIUS + 4.0) {
+    // Bank width >= 14m outside river edge for gentle grassy slopes (NO vertical canyon cuts!)
+    const bankOuterDist = rInfo.isPond ? 22.0 : 28.0;
+    if (rInfo.edgeDist < bankOuterDist) {
+      const bedDepth = rInfo.isPond ? SEA_LEVEL - 3.6 : SEA_LEVEL - 2.6;
+      const bankSlopeT = 1.0 - smoothstep(-3.0, bankOuterDist, rInfo.edgeDist);
+      // Center of river (edgeDist <= -2) guaranteed submerged at bedDepth!
+      const coreChannelT = 1.0 - smoothstep(-5.5, 1.5, rInfo.edgeDist);
+      const gentleBankH = lerp(h, Math.max(SEA_LEVEL + 0.6, h * 0.35 + 1.4), bankSlopeT * 0.85);
+      h = lerp(gentleBankH, bedDepth, coreChannelT);
+      // Fade cleanly down at the southern/western ocean mouths so riverbed merges smoothly into seafloor
+      if (rInfo.inMain && z > 900) {
+        h = Math.min(h, bedDepth);
+      }
+      if (rInfo.inWest && x < -1040) {
+        h = Math.min(h, bedDepth);
+      }
+    }
+  }
 
   return h;
+}
+
+/**
+ * Find a safe, dry, flat placement spot near (x, z) for towers, camps, gates, chests & torches.
+ * Enforces:
+ *  - y >= SEA_LEVEL + 3.2m
+ *  - dist to river edge >= 10m (center >= RIVER_HALF_WIDTH + 10m)
+ *  - center + 4 foundation corners normal.y >= 0.88 and maxY - minY <= 2.4m
+ */
+export function findSafeFlatSpot(x, z, searchR = 72, clearR = 8, seed = activeSeed) {
+  const nTmp = new THREE.Vector3();
+  const isCandidateSafe = (cx, cz) => {
+    const cy = getTerrainHeight(cx, cz, seed);
+    if (cy < SEA_LEVEL + 3.2) return { ok: false, score: -9999, y: cy };
+    const rInfo = getRiverInfo(cx, cz, seed);
+    if (rInfo.edgeDist < 10.0) return { ok: false, score: -9999, y: cy };
+    if (getLakeDepthMask(cx, cz) > 0.02) return { ok: false, score: -9999, y: cy };
+
+    getTerrainNormal(cx, cz, nTmp, seed);
+    if (nTmp.y < 0.88) return { ok: false, score: -9999, y: cy };
+
+    const corners = [
+      [cx - clearR, cz - clearR],
+      [cx + clearR, cz - clearR],
+      [cx - clearR, cz + clearR],
+      [cx + clearR, cz + clearR],
+    ];
+    let minY = cy;
+    let maxY = cy;
+    let minNy = nTmp.y;
+    for (let i = 0; i < corners.length; i++) {
+      const [px, pz] = corners[i];
+      const py = getTerrainHeight(px, pz, seed);
+      if (py < SEA_LEVEL + 2.0) return { ok: false, score: -9999, y: cy };
+      const pr = getRiverInfo(px, pz, seed);
+      if (pr.edgeDist < 6.0) return { ok: false, score: -9999, y: cy };
+      getTerrainNormal(px, pz, nTmp, seed);
+      if (nTmp.y < 0.88) return { ok: false, score: -9999, y: cy };
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+      if (nTmp.y < minNy) minNy = nTmp.y;
+    }
+    const relief = maxY - minY;
+    if (relief > 2.4) return { ok: false, score: -9999, y: cy };
+    return { ok: true, score: minNy * 10.0 - relief * 2.5 - Math.hypot(cx - x, cz - z) * 0.08, y: cy, relief, minNy };
+  };
+
+  const direct = isCandidateSafe(x, z);
+  if (direct.ok) return { x, z, y: direct.y, moved: false, safe: true };
+
+  let best = null;
+  let bestFallback = { x, z, y: getTerrainHeight(x, z, seed), score: -1e9, moved: false, safe: false };
+  const step = 10;
+  for (let r = step; r <= searchR; r += step) {
+    const count = Math.max(12, Math.round((Math.PI * 2 * r) / 14));
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2;
+      const cx = x + Math.cos(ang) * r;
+      const cz = z + Math.sin(ang) * r;
+      if (Math.hypot(cx - CITY_CENTER.x, cz - CITY_CENTER.z) < CITY_ISLAND_RADIUS + 18) continue;
+      const res = isCandidateSafe(cx, cz);
+      if (res.ok && (!best || res.score > best.score)) {
+        best = { x: cx, z: cz, y: res.y, score: res.score, moved: true, safe: true };
+      } else if (!best) {
+        const ri = getRiverInfo(cx, cz, seed);
+        if (res.y >= SEA_LEVEL + 3.2 && ri.edgeDist >= 10.0 && getLakeDepthMask(cx, cz) <= 0.02) {
+          getTerrainNormal(cx, cz, nTmp, seed);
+          const fScore = nTmp.y * 10.0 - r * 0.04;
+          if (fScore > bestFallback.score) {
+            bestFallback = { x: cx, z: cz, y: res.y, score: fScore, moved: true, safe: nTmp.y >= 0.88 };
+          }
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return bestFallback;
 }
 
 export function getWaterDepth(x, z, seed = activeSeed) {
@@ -694,16 +832,15 @@ function buildTerrainGeometryWithSkirt(chunkOriginX, chunkOriginZ, chunkSize, se
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2);
-  const colors = new Float32Array(totalVerts * 3);
-  const tmpColor = new THREE.Color();
 
   const half = chunkSize * 0.5;
   const step = chunkSize / segments;
   const uvRepeat = chunkSize / 16.0;
-  // Global analytic normal step = cellSize * 0.5 (zero chunk boundary seams!)
-  const eps = Math.max(0.9, step * 0.5);
+  // Global analytic normal step = cellSize * 1.1 eliminates vertical ribbing along curved cliff walls
+  const eps = step * 1.1;
+  const diagEps = eps * 0.78;
 
-  // 1. Top surface vertices with GLOBAL analytic normals (eliminates chunk boundary lighting seams!)
+  // 1. Top surface vertices with smoothed GLOBAL analytic normals (NO vertex colors!)
   for (let iz = 0; iz <= segments; iz++) {
     const lz = -half + iz * step;
     const wz = chunkOriginZ + lz;
@@ -711,15 +848,32 @@ function buildTerrainGeometryWithSkirt(chunkOriginX, chunkOriginZ, chunkSize, se
       const lx = -half + ix * step;
       const wx = chunkOriginX + lx;
       const wy = getTerrainHeight(wx, wz, seed);
-      getGroundColor(wx, wz, tmpColor, undefined, seed);
 
+      // Axis central differences
       const hL = getTerrainHeight(wx - eps, wz, seed);
       const hR = getTerrainHeight(wx + eps, wz, seed);
       const hD = getTerrainHeight(wx, wz - eps, seed);
       const hU = getTerrainHeight(wx, wz + eps, seed);
-      const nx = hL - hR;
-      const ny = 2.0 * eps;
-      const nz = hD - hU;
+      let gx = (hR - hL) / (2.0 * eps);
+      let gz = (hU - hD) / (2.0 * eps);
+
+      // Soften gradient on curved steep cliff walls using diagonal central differences
+      const gradMag = Math.hypot(gx, gz);
+      if (gradMag > 0.25) {
+        const hNW = getTerrainHeight(wx - diagEps, wz - diagEps, seed);
+        const hNE = getTerrainHeight(wx + diagEps, wz - diagEps, seed);
+        const hSW = getTerrainHeight(wx - diagEps, wz + diagEps, seed);
+        const hSE = getTerrainHeight(wx + diagEps, wz + diagEps, seed);
+        const dgx = ((hNE + hSE) - (hNW + hSW)) / (4.0 * diagEps);
+        const dgz = ((hSW + hSE) - (hNW + hNE)) / (4.0 * diagEps);
+        const blend = smoothstep(0.25, 0.75, gradMag) * 0.48;
+        gx = lerp(gx, dgx, blend);
+        gz = lerp(gz, dgz, blend);
+      }
+
+      const nx = -gx;
+      const ny = 1.0;
+      const nz = -gz;
       const invLen = 1.0 / Math.hypot(nx, ny, nz);
 
       const idx = iz * rowStride + ix;
@@ -733,10 +887,6 @@ function buildTerrainGeometryWithSkirt(chunkOriginX, chunkOriginZ, chunkSize, se
 
       uvs[idx * 2] = (ix / segments) * uvRepeat;
       uvs[idx * 2 + 1] = (iz / segments) * uvRepeat;
-
-      colors[idx * 3] = tmpColor.r;
-      colors[idx * 3 + 1] = tmpColor.g;
-      colors[idx * 3 + 2] = tmpColor.b;
     }
   }
 
@@ -756,7 +906,7 @@ function buildTerrainGeometryWithSkirt(chunkOriginX, chunkOriginZ, chunkSize, se
     }
   }
 
-  // 3. Downward skirt strips sharing EXACT edge normals & colors (zero dark seam lines!)
+  // 3. Downward skirt strips sharing EXACT edge normals (zero dark seam lines!)
   let sBase = topVertCount;
   const addEdgeSkirt = (getTopIdx, flipWinding) => {
     const startVert = sBase;
@@ -773,11 +923,6 @@ function buildTerrainGeometryWithSkirt(chunkOriginX, chunkOriginZ, chunkSize, se
 
       uvs[sBase * 2] = uvs[tIdx * 2];
       uvs[sBase * 2 + 1] = uvs[tIdx * 2 + 1];
-
-      // Match edge surface vertex color seamlessly (no artificial darkening)
-      colors[sBase * 3] = colors[tIdx * 3];
-      colors[sBase * 3 + 1] = colors[tIdx * 3 + 1];
-      colors[sBase * 3 + 2] = colors[tIdx * 3 + 2];
       sBase++;
     }
     for (let k = 0; k < segments; k++) {
@@ -804,7 +949,6 @@ function buildTerrainGeometryWithSkirt(chunkOriginX, chunkOriginZ, chunkSize, se
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.computeBoundingSphere();
   return geo;
@@ -846,8 +990,13 @@ export function createTerrainDataTexture(seed = activeSeed) {
       const h = getTerrainHeight(wx, wz, seed);
       const rCobble = getCobbleRoadDistance(wx, wz);
       const rDirt = getPathDistance(wx, wz, seed);
-      const dRoad = Math.min(rCobble / (COBBLE_ROAD_HALF_WIDTH + 1.6), rDirt / (PATH_HALF_WIDTH + 1.2));
-      let roadMask = h > 0.6 ? clamp01(1.0 - smoothstep(0.68, 1.05, dRoad)) : 0.0;
+      // Very gentle low-frequency width modulation (<= +-0.08 * width, ZERO pulsing sausage wobble!)
+      const widthMod = 1.0 + (fbm2D(wx * 0.004, wz * 0.004, seed + 521) - 0.5) * 0.14;
+      const dRoad = Math.min(
+        rCobble / (COBBLE_ROAD_HALF_WIDTH * widthMod + 0.9),
+        rDirt / (PATH_HALF_WIDTH * widthMod + 0.8)
+      );
+      let roadMask = h > 0.6 ? clamp01(1.0 - smoothstep(0.84, 1.02, dRoad)) : 0.0;
 
       // Keep paved look smooth inside village cores & under city walls
       const { lx, lz } = worldToCityLocal(wx, wz);
@@ -865,6 +1014,11 @@ export function createTerrainDataTexture(seed = activeSeed) {
       }
       if (islSdf > -36 && islSdf < 2 && h > 0.5 && h < 8.5 && !isInsideCityWallPolygon(wx, wz, -2.0)) {
         sandApron = Math.max(sandApron, 0.35 * (1.0 - smoothstep(0, 12, Math.abs(islSdf + 12))));
+      }
+      // Subtle damp riverbank soil along continuous river margins
+      const rInfoTex = getRiverInfo(wx, wz, seed);
+      if (rInfoTex.edgeDist > -2.0 && rInfoTex.edgeDist < 12.0 && h < 6.0) {
+        sandApron = Math.max(sandApron, (1.0 - smoothstep(0.0, 12.0, Math.abs(rInfoTex.edgeDist - 2.0))) * 0.45);
       }
 
       const bNoise = fbm2D(wx * 0.0052 + 3.7, wz * 0.0052 - 2.1, seed + 887) - 0.5;
@@ -897,20 +1051,28 @@ export function createTerrainDataTexture(seed = activeSeed) {
 export function createTerrainMaterial(terrainDataTex) {
   const mat = new THREE.MeshLambertMaterial({
     color: 0xffffff,
-    vertexColors: false, // Driven strictly per-pixel in fragment shader!
+    vertexColors: false, // 100% per-pixel fragment shader coloring (no vertex interpolation!)
   });
+
+  const optUniforms = {
+    uFocusCenter: { value: new THREE.Vector3(0, 0, 0) },
+    uDetailRadius: { value: 520.0 },
+  };
+  mat.userData.optUniforms = optUniforms;
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTerrainData = { value: terrainDataTex };
     shader.uniforms.uWorldSize = { value: WORLD_SIZE };
+    shader.uniforms.uFocusCenter = optUniforms.uFocusCenter;
+    shader.uniforms.uDetailRadius = optUniforms.uDetailRadius;
 
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         /* glsl */ `
         #include <common>
-        varying vec3 vTerrainWorldPos;
-        varying vec3 vTerrainWorldNormal;
+        varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
         `
       )
       .replace(
@@ -918,8 +1080,8 @@ export function createTerrainMaterial(terrainDataTex) {
         /* glsl */ `
         #include <worldpos_vertex>
         vec4 _twp = modelMatrix * vec4(transformed, 1.0);
-        vTerrainWorldPos = _twp.xyz;
-        vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+        vWorldPos = _twp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
         `
       );
 
@@ -930,8 +1092,21 @@ export function createTerrainMaterial(terrainDataTex) {
         #include <common>
         uniform sampler2D uTerrainData;
         uniform float uWorldSize;
-        varying vec3 vTerrainWorldPos;
-        varying vec3 vTerrainWorldNormal;
+        uniform vec3 uFocusCenter;
+        uniform float uDetailRadius;
+        varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
+
+        vec3 srgbToLin(vec3 c) {
+          return pow(max(c, vec3(0.0)), vec3(2.2));
+        }
+
+        float tHash11(float p) {
+          p = fract(p * 0.1031);
+          p *= p + 33.33;
+          p *= p + p;
+          return fract(p);
+        }
 
         float tHash21(vec2 p) {
           p = fract(p * vec2(127.1, 311.7));
@@ -950,7 +1125,7 @@ export function createTerrainMaterial(terrainDataTex) {
           );
         }
 
-        float tFbm(vec2 p) {
+        float fbm2D(vec2 p) {
           float v = 0.0;
           float a = 0.55;
           for (int i = 0; i < 3; i++) {
@@ -965,9 +1140,9 @@ export function createTerrainMaterial(terrainDataTex) {
       .replace(
         '#include <color_fragment>',
         /* glsl */ `
-        // Per-pixel Ghibli terrain coloring (zero vertex-color X/W striping!)
-        vec3 wp = vTerrainWorldPos;
-        vec3 wn = normalize(vTerrainWorldNormal);
+        // Pure per-pixel Ghibli terrain shader (proper sRGB->linear, zero vertexColors!)
+        vec3 wp = vWorldPos;
+        vec3 wn = normalize(vWorldNormal);
         float flatness = clamp(wn.y, 0.0, 1.0);
         float camDist = length(cameraPosition - wp);
 
@@ -978,88 +1153,177 @@ export function createTerrainMaterial(terrainDataTex) {
         float sandApron = tData.b;
         float wetlandW = tData.a;
 
-        // Soft low-freq world noise for painted Ghibli meadow color washes
-        float nMacro = tFbm(wp.xz * 0.0065 + vec2(4.1, -2.3));
-        float nMid = tNoise2D(wp.xz * 0.032 + vec2(1.7, 5.2));
-        float grainFade = 1.0 - smoothstep(140.0, 620.0, camDist);
+        // Distance-aware fast-path: skip expensive multi-octave noise & pixel grain outside uDetailRadius
+        float focusDistXZ = length(wp.xz - uFocusCenter.xz);
+        float inDetailZone = step(focusDistXZ, uDetailRadius);
+        float nMacro = tNoise2D(wp.xz * 0.0058 + vec2(4.1, -2.3));
+        float nMeadowPatch = inDetailZone > 0.5 ? fbm2D(wp.xz * 0.0145 + vec2(-8.2, 6.4)) : nMacro;
+        float nMid = inDetailZone > 0.5 ? tNoise2D(wp.xz * 0.032 + vec2(1.7, 5.2)) : 0.5;
+        float grainFade = (1.0 - smoothstep(220.0, 880.0, camDist)) * inDetailZone;
 
-        // Distance-fading pixel grain (zero moiré)
-        float grassPix = (tHash21(floor(wp.xz * 1.45)) - 0.5) * 0.065 * grainFade;
+        // Distance-fading pixel grain on flat ground (zero moire, skipped in blurred distance)
+        float grassPix = inDetailZone > 0.5 ? (tHash21(floor(wp.xz * 1.45)) - 0.5) * 0.032 * grainFade : 0.0;
 
-        // 1. Flatland Meadow base (#48823c gentle moss -> #6ca84b sunlit grass -> warm yellow-green highlights)
-        vec3 cGrassShade = vec3(0.282, 0.510, 0.235);
-        vec3 cGrassMid = vec3(0.424, 0.659, 0.294);
-        vec3 cGrassSun = vec3(0.565, 0.755, 0.310);
-        vec3 groundCol = mix(cGrassShade, cGrassMid, smoothstep(0.18, 0.62, nMacro));
-        groundCol = mix(groundCol, cGrassSun, smoothstep(0.56, 0.90, nMacro + (nMid - 0.5) * 0.22) * 0.68);
-        groundCol += grassPix;
+        // 1. Rich Multi-Layer Meadow (sunlit yellow-green / mid emerald / cool deep moss / damp earth)
+        vec3 cGrassShade = srgbToLin(vec3(0.185, 0.398, 0.255)); // cool moss green
+        vec3 cGrassMid   = srgbToLin(vec3(0.355, 0.615, 0.248)); // lively Ghibli emerald
+        vec3 cGrassSun   = srgbToLin(vec3(0.610, 0.745, 0.255)); // sunlit yellow-green
+        vec3 cDampEarth  = srgbToLin(vec3(0.455, 0.390, 0.275)); // subtle damp earth near streams
+        vec3 groundCol = mix(cGrassShade, cGrassMid, smoothstep(0.28, 0.56, nMacro));
+        groundCol = mix(groundCol, cGrassSun, smoothstep(0.54, 0.78, nMeadowPatch * 0.72 + nMacro * 0.28) * 0.78);
+        if (inDetailZone > 0.5) {
+          float dampPatch = smoothstep(0.64, 0.80, fbm2D(wp.xz * 0.018 + vec2(9.1, -4.3))) * (1.0 - smoothstep(3.5, 9.0, wp.y));
+          groundCol = mix(groundCol, cDampEarth, dampPatch * 0.38);
+        }
+        groundCol = max(vec3(0.0), groundCol + grassPix);
 
-        // Blend Autumn Forest (east) warm honey/ochre meadow
-        vec3 cAutumn = mix(vec3(0.52, 0.36, 0.16), vec3(0.76, 0.56, 0.22), nMacro);
-        groundCol = mix(groundCol, cAutumn, autumnW * 0.85);
+        // Tight biome transitions (~0.08-0.12 smoothstep width — crisp painted borders, no muddy wash!)
+        float autumnCrisp = smoothstep(0.44, 0.56, autumnW + (nMid - 0.5) * 0.08);
+        vec3 cAutumn = mix(srgbToLin(vec3(0.52, 0.34, 0.14)), srgbToLin(vec3(0.80, 0.56, 0.20)), smoothstep(0.32, 0.68, nMacro));
+        groundCol = mix(groundCol, cAutumn, autumnCrisp * 0.92);
 
-        // Blend Western Wetland moss
-        vec3 cWetland = mix(vec3(0.20, 0.44, 0.35), vec3(0.32, 0.58, 0.38), nMacro);
-        groundCol = mix(groundCol, cWetland, wetlandW * 0.78);
+        float wetlandCrisp = smoothstep(0.44, 0.56, wetlandW + (nMid - 0.5) * 0.08);
+        vec3 cWetland = mix(srgbToLin(vec3(0.18, 0.42, 0.33)), srgbToLin(vec3(0.30, 0.56, 0.36)), smoothstep(0.32, 0.68, nMacro));
+        groundCol = mix(groundCol, cWetland, wetlandCrisp * 0.86);
 
-        // Subtle warm pale dirt wash near cliff toes & outside city wall
-        float toeWash = (1.0 - smoothstep(0.70, 0.90, flatness)) * 0.35 + sandApron * 0.55;
-        vec3 cWarmSoil = vec3(0.72, 0.64, 0.46);
-        groundCol = mix(groundCol, cWarmSoil, clamp(toeWash * (0.45 + 0.55 * nMid), 0.0, 0.58));
+        // Subtle sandy apron right around fortress walls & stream banks (NOT smeared onto cliff walls!)
+        if (sandApron > 0.01 && flatness > 0.78) {
+          vec3 cWallApron = srgbToLin(vec3(0.76, 0.69, 0.50));
+          groundCol = mix(groundCol, cWallApron, clamp(sandApron * 0.58 * (0.60 + 0.40 * nMid), 0.0, 0.56));
+        }
 
-        // 2. Horizontal Ghibli geological rock strata (PER-PIXEL, NO stretched XZ UV!)
-        float cliffMask = 1.0 - smoothstep(0.56, 0.78, flatness);
-        if (cliffMask > 0.005) {
-          float warp = (tFbm(wp.xz * 0.015 + vec2(2.3, -1.9)) - 0.5) * 5.2;
-          float sA = sin((wp.y + warp) * 0.58) * 0.5 + 0.5;
-          float sB = cos((wp.y * 1.42 - warp * 0.75)) * 0.5 + 0.5;
-          float strataBand = clamp(sA * 0.66 + sB * 0.34, 0.0, 1.0);
-          // Simple triplanar-weighted pixel rock grain so vertical cliffs look crisp at every angle
+        // Precompute strict snow masks (shared by rock-only snow cliff transition & final snow cap)
+        float snowStartY = 42.0;
+        float slopeNoise = (fbm2D(vWorldPos.xz * 0.045) - 0.5) * 0.12;
+        float snowLine = snowStartY + (fbm2D(vWorldPos.xz * 0.012) - 0.5) * 14.0;
+        float snowHeightMask = smoothstep(snowLine - 3.5, snowLine + 4.5, vWorldPos.y);
+        float snowSlopeMask  = smoothstep(0.72, 0.86, flatness + slopeNoise);
+        float snowMask = snowHeightMask * snowSlopeMask;
+
+        // 2. Crisp horizontal triplanar pixel rock strata when flatness < 0.78 (NO XZ UV stretching!)
+        // When snowHeightMask > 0.25, ANY slope below the snow cap turns DIRECTLY to rock (ZERO green grass rim!)
+        float baseCliffMask = 1.0 - smoothstep(0.68, 0.78, flatness);
+        float snowCliffMask = (1.0 - smoothstep(0.74, 0.88, flatness + slopeNoise * 0.4)) * smoothstep(0.22, 0.32, snowHeightMask);
+        float cliffMask = max(baseCliffMask, snowCliffMask);
+
+        if (cliffMask > 0.004) {
+          float sy = vWorldPos.y + fbm2D(vWorldPos.xz * 0.035) * 5.0;
+
+          // Quantized geological strata layers (~3.3m thick) with narrow crisp transitions
+          float layerScale = 0.30;
+          float sVal = sy * layerScale;
+          float layerIdx = floor(sVal);
+          float layerFrac = fract(sVal);
+
+          float blendNext = smoothstep(0.86, 1.0, layerFrac);
+          float hCurr = tHash11(layerIdx * 17.31 + 3.1);
+          float hNext = tHash11((layerIdx + 1.0) * 17.31 + 3.1);
+          float bandVal = mix(hCurr, hNext, blendNext);
+
+          vec3 cRockCool = srgbToLin(vec3(0.404, 0.451, 0.494));    // #67737e
+          vec3 cRockMid  = srgbToLin(vec3(0.478, 0.510, 0.537));    // #7a8289
+          vec3 cRockWarm = srgbToLin(vec3(0.608, 0.561, 0.478));    // #9b8f7a
+          vec3 cCrevice  = srgbToLin(vec3(0.310, 0.345, 0.388));    // #4f5863
+
+          float eastWarmMix = clamp(autumnCrisp * 0.88 + smoothstep(260.0, 740.0, wp.x) * 0.44, 0.0, 1.0);
+
+          float bandQ = floor(bandVal * 3.999);
+          vec3 rockCol = mix(cRockCool, cRockMid, smoothstep(0.4, 0.6, bandQ));
+          vec3 topLayerCol = mix(mix(cRockMid, cRockCool, 0.35), cRockWarm, 0.35 + 0.65 * eastWarmMix);
+          rockCol = mix(rockCol, topLayerCol, smoothstep(1.4, 1.6, bandQ));
+          rockCol = mix(rockCol, mix(cRockMid, cRockWarm, 0.25 + 0.75 * eastWarmMix), smoothstep(2.4, 2.6, bandQ));
+
+          float seamA = 1.0 - smoothstep(0.0, 0.13, layerFrac);
+          float seamB = smoothstep(0.89, 1.0, layerFrac);
+          float subCrackFrac = fract(sy * 0.62 + tHash11(layerIdx * 9.7) * 0.8);
+          float subCrack = (1.0 - smoothstep(0.0, 0.08, abs(subCrackFrac - 0.5))) * 0.55;
+          float creviceMask = clamp(max(max(seamA, seamB) * 0.78, subCrack), 0.0, 0.85);
+          rockCol = mix(rockCol, cCrevice, creviceMask);
+
+          // Triplanar quantized pixel rock grain on vertical faces (XY & ZY only)
           vec3 triW = abs(wn);
-          triW = triW / (triW.x + triW.y + triW.z + 0.0001);
-          float gXY = tHash21(floor(wp.xy * 0.85));
-          float gZY = tHash21(floor(wp.zy * 0.85));
-          float triGrain = (gXY * triW.z + gZY * triW.x) * 0.075 * grainFade;
+          triW.y = 0.0;
+          triW /= (triW.x + triW.z + 0.0001);
+          vec2 pXY = floor(wp.xy * 1.2) / 1.2;
+          vec2 pZY = floor(wp.zy * 1.2) / 1.2;
+          float pixXY = tHash21(pXY * 1.2 + vec2(0.13, 0.29));
+          float pixZY = tHash21(pZY * 1.2 + vec2(0.41, 0.17));
+          float pixGrain = (pixXY * triW.z + pixZY * triW.x) - 0.5;
 
-          vec3 cRockCool = vec3(0.24, 0.30, 0.36);
-          vec3 cRockMid = vec3(0.38, 0.43, 0.47);
-          vec3 cRockWarm = vec3(0.49, 0.47, 0.44);
-          vec3 rockCol = mix(cRockCool, cRockMid, smoothstep(0.18, 0.62, strataBand));
-          rockCol = mix(rockCol, cRockWarm, smoothstep(0.68, 0.96, strataBand) * 0.65);
-          rockCol += triGrain;
-          // Grounded ambient shade near base of cliff
-          rockCol *= mix(0.84, 1.0, smoothstep(1.5, 11.0, wp.y));
+          float blockXY = tHash21(vec2(floor(wp.x * 0.35), floor(sy * 0.90)));
+          float blockZY = tHash21(vec2(floor(wp.z * 0.35), floor(sy * 0.90)));
+          float blockVar = (blockXY * triW.z + blockZY * triW.x) - 0.5;
+
+          float rockShadeScale = 1.0 + pixGrain * 0.28 * grainFade + blockVar * 0.16;
+          rockCol = max(vec3(0.0), rockCol * rockShadeScale);
+
+          rockCol *= mix(0.84, 1.0, smoothstep(1.0, 9.5, wp.y));
           groundCol = mix(groundCol, rockCol, cliffMask);
         }
 
-        // 3. High-altitude alpine snow (y > 42m): hugs flatter ledges, sheds cleanly off steep rock!
-        float snowLine = 42.0 + (nMacro - 0.5) * 9.0;
-        float snowAlt = smoothstep(snowLine, snowLine + 10.0, wp.y);
-        float snowFlat = smoothstep(0.64, 0.78, flatness);
-        float snowMask = snowAlt * snowFlat;
-        if (snowMask > 0.005) {
-          vec3 cSnow = mix(vec3(0.79, 0.86, 0.93), vec3(0.95, 0.97, 1.0), smoothstep(0.25, 0.85, flatness));
-          groundCol = mix(groundCol, cSnow, snowMask * 0.95);
+        // 3. Cliff-foot anchor rim ONLY BELOW snow zone (STRICTLY disabled when snowHeightMask > 0.25!)
+        float footBand = smoothstep(0.60, 0.70, flatness) * (1.0 - smoothstep(0.70, 0.80, flatness));
+        float noSnowZone = 1.0 - smoothstep(0.15, 0.25, snowHeightMask);
+        float footMask = footBand * noSnowZone * (0.55 + 0.45 * nMid) * 0.78;
+        if (footMask > 0.004) {
+          vec3 cFootGrass  = srgbToLin(vec3(0.369, 0.412, 0.302)); // #5e694d
+          vec3 cFootAutumn = srgbToLin(vec3(0.549, 0.490, 0.369)); // #8c7d5e
+          vec3 footCol = mix(cFootGrass, cFootAutumn, clamp(autumnCrisp, 0.0, 1.0));
+          footCol *= (0.90 + 0.20 * (tHash21(floor(wp.xz * 1.2)) - 0.5) * grainFade);
+          groundCol = mix(groundCol, footCol, footMask);
         }
 
-        // 4. Sandy beaches, wet shoreline & submerged turquoise seabed
+        // 4. Crisp high-altitude snow cap strictly gated by flatness (cool anti-glare Ghibli tone!)
+        // In snow zone, rockCol -> snowCol directly with ZERO green grass between them!
+        if (snowMask > 0.004) {
+          float snowVar = fbm2D(wp.xz * 0.018 + vec2(-3.7, 2.9));
+          vec3 cSnowBase  = srgbToLin(vec3(0.839, 0.894, 0.933)); // #d6e4ee
+          vec3 cSnowShade = srgbToLin(vec3(0.741, 0.816, 0.875)); // #bdd0df
+          float shadeMix = smoothstep(0.28, 0.78, snowVar * 0.72 + flatness * 0.28);
+          vec3 snowCol = mix(cSnowShade, cSnowBase, shadeMix);
+          snowCol += (tHash21(floor(wp.xz * 1.2)) - 0.5) * 0.025 * grainFade;
+          groundCol = mix(groundCol, snowCol, snowMask);
+        }
+
+        // 5. Fine sandy beaches, wet shoreline & submerged slate-teal seabed
         if (wp.y < 3.4) {
-          vec3 cSand = vec3(0.89, 0.81, 0.59);
-          vec3 cWetSand = vec3(0.68, 0.61, 0.44);
-          vec3 cBed = vec3(0.16, 0.48, 0.52);
-          float beachBand = (1.0 - smoothstep(1.2, 3.3, wp.y)) * clamp(sandApron * 0.9 + (1.0 - smoothstep(0.6, 2.2, wp.y)) * 0.85, 0.0, 1.0);
-          groundCol = mix(groundCol, mix(cWetSand, cSand, smoothstep(0.3, 2.2, wp.y)), beachBand * 0.92);
-          float wetBand = 1.0 - smoothstep(-2.4, 0.8, wp.y);
-          groundCol = mix(groundCol, mix(cWetSand, cBed, smoothstep(-0.6, -6.5, wp.y)), wetBand * 0.9);
+          vec3 cSand = srgbToLin(vec3(0.88, 0.81, 0.61));
+          vec3 cWetSand = srgbToLin(vec3(0.66, 0.59, 0.43));
+          vec3 cBed = srgbToLin(vec3(0.15, 0.42, 0.48));
+          float beachBand = (1.0 - smoothstep(1.2, 2.9, wp.y)) * clamp(sandApron * 0.9 + (1.0 - smoothstep(0.6, 2.2, wp.y)) * 0.88, 0.0, 1.0);
+          groundCol = mix(groundCol, mix(cWetSand, cSand, smoothstep(0.3, 1.9, wp.y)), beachBand * 0.94);
+          float wetBand = 1.0 - smoothstep(-2.4, 0.75, wp.y);
+          groundCol = mix(groundCol, mix(cWetSand, cBed, smoothstep(-0.6, -6.0, wp.y)), wetBand * 0.92);
         }
 
-        // 5. Smooth per-pixel SDF dirt & cobblestone roads (ZERO jagged vertex borders!)
-        if (roadSdf > 0.02 && wp.y > 0.55) {
-          vec3 cRoadEdge = vec3(0.62, 0.54, 0.36);
-          vec3 cRoadCore = vec3(0.82, 0.74, 0.56);
-          vec3 roadCol = mix(cRoadEdge, cRoadCore, smoothstep(0.15, 0.68, roadSdf));
-          roadCol += (tHash21(floor(wp.xz * 1.1)) - 0.5) * 0.05 * grainFade;
-          groundCol = mix(groundCol, roadCol, smoothstep(0.02, 0.32, roadSdf) * 0.94);
+        // 6. Crisp per-pixel SDF dirt & gravel roads (tight clean edges, zero worm pulsing!)
+        float roadSlopeGate = smoothstep(0.66, 0.80, flatness);
+        float roadVis = smoothstep(0.18, 0.34, roadSdf) * roadSlopeGate;
+        if (roadVis > 0.01 && wp.y > 0.55) {
+          vec3 cRoadEdge = srgbToLin(vec3(0.56, 0.48, 0.34));
+          vec3 cRoadCore = srgbToLin(vec3(0.77, 0.69, 0.53));
+          vec3 cRoadSnow = srgbToLin(vec3(0.64, 0.68, 0.72));
+          vec3 roadCol = mix(cRoadEdge, cRoadCore, smoothstep(0.28, 0.62, roadSdf));
+          roadCol = mix(roadCol, cRoadSnow, snowHeightMask * 0.55);
+          roadCol *= (0.95 + (tHash21(floor(wp.xz * 1.3)) - 0.5) * 0.07 * grainFade);
+          groundCol = mix(groundCol, roadCol, roadVis * 0.95);
+        }
+
+        // 7. Procedural Pixel Moss on damp lakeside & riverside banks (normal.y > 0.55 near SEA_LEVEL)
+        if (flatness > 0.55 && wp.y > 0.02 && wp.y < 5.6 && snowHeightMask < 0.15) {
+          float riverHeightMask = smoothstep(0.02, 0.55, wp.y) * (1.0 - smoothstep(2.6, 5.6, wp.y));
+          float lowShore = 1.0 - smoothstep(1.2, 4.6, wp.y);
+          float bankMask = clamp(max(max(wetlandCrisp * 0.85, sandApron * 0.78), lowShore * 0.75), 0.0, 1.0);
+          float mossNoise = fbm2D(floor(wp.xz * 1.8) / 1.8 * 0.24 + vec2(3.1, -5.4));
+          float mossStep = smoothstep(0.42, 0.58, mossNoise);
+          float mossMask = riverHeightMask * bankMask * mossStep * (1.0 - roadVis) * 0.78;
+          if (mossMask > 0.01) {
+            float mossPix = tHash21(floor(wp.xz * 1.8));
+            vec3 cMossDark = srgbToLin(vec3(0.14, 0.34, 0.16));
+            vec3 cMossLight = srgbToLin(vec3(0.32, 0.62, 0.22));
+            vec3 mossCol = mix(cMossDark, cMossLight, step(0.42, mossPix));
+            groundCol = mix(groundCol, mossCol, mossMask);
+          }
         }
 
         diffuseColor.rgb *= groundCol;
@@ -1067,6 +1331,6 @@ export function createTerrainMaterial(terrainDataTex) {
       );
   };
 
-  mat.customProgramCacheKey = () => 'ghibli-terrain-strata-sdf-v1';
+  mat.customProgramCacheKey = () => 'ghibli-terrain-strata-triplanar-v3';
   return mat;
 }

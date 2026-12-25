@@ -93,6 +93,7 @@ export function createCityGround(textures) {
 
   const microGroup = new THREE.Group();
   microGroup.name = 'city_ground_micro';
+  microGroup.userData._separateBatchZone = true;
   group.add(microGroup);
 
   const disposables = [];
@@ -122,15 +123,15 @@ export function createCityGround(textures) {
   }));
   const matCurb = trackMat(new THREE.MeshLambertMaterial({
     map: textures.curb_stone,
-    color: 0xffffff,
+    color: 0xaeb3b8,
   }));
   const matWallStone = trackMat(new THREE.MeshLambertMaterial({
     map: textures.city_wall_stone,
-    color: 0xffffff,
+    color: 0xd8dce0,
   }));
   const matStoneTrim = trackMat(new THREE.MeshLambertMaterial({
     map: textures.city_wall_stone,
-    color: 0xe8e5dc,
+    color: 0xc2c7cc,
   }));
   const matParkGrass = trackMat(new THREE.MeshLambertMaterial({
     map: textures.park_grass,
@@ -153,11 +154,6 @@ export function createCityGround(textures) {
     alphaTest: 0.5,
     side: THREE.DoubleSide,
   }));
-  const matBushLeaf = trackMat(new THREE.MeshLambertMaterial({
-    map: textures.broadleaf,
-    alphaTest: 0.5,
-    side: THREE.DoubleSide,
-  }));
   const matRock = trackMat(new THREE.MeshLambertMaterial({
     map: textures.rock,
     color: 0x8e968f,
@@ -169,6 +165,7 @@ export function createCityGround(textures) {
   const lampCurbCandidates = [];
   const flowerRecords = [];
   const bushRecords = [];
+  const grassTuftRecords = [];
   const rockRecords = [];
   const benchRecords = [];
   const aoRectRecords = [];
@@ -177,18 +174,22 @@ export function createCityGround(textures) {
   // 1. MULTI-LAYER PAVED STONE DECKS (Tier 1, Tier 2, Cathedral Promontory)
   // =========================================================================
   const t1Deck = new THREE.Mesh(trackGeo(createDeckGeometry(WALL_POLYGON_LOCAL, tier1Y - 0.04, -4.0, UV_TILE_COBBLESTONE)), matPlaza);
+  t1Deck.receiveShadow = true;
   group.add(t1Deck);
 
   const t2Deck = new THREE.Mesh(trackGeo(createDeckGeometry(TIER2_POLYGON_LOCAL, tier2Y - 0.04, tier1Y - 1.2, UV_TILE_COBBLESTONE)), matPlaza);
+  t2Deck.receiveShadow = true;
   group.add(t2Deck);
 
   const catDeck = new THREE.Mesh(trackGeo(createDeckGeometry(CATHEDRAL_PROMONTORY_LOCAL, cathedralY - 0.04, -4.0, UV_TILE_COBBLESTONE)), matPlaza);
+  catDeck.receiveShadow = true;
   group.add(catDeck);
 
   // Subtle paved apron linking Statue Plaza drum to NW Cathedral promontory
   const linkGeo = trackGeo(applyWorldBoxUV(new THREE.BoxGeometry(58, cathedralY - tier2Y + 3.0, 26), 58, cathedralY - tier2Y + 3.0, 26, UV_TILE_COBBLESTONE));
   const linkDeck = new THREE.Mesh(linkGeo, matPlaza);
   linkDeck.position.set(0, (cathedralY + tier2Y - 3.0) * 0.5 - 0.05, -228);
+  linkDeck.receiveShadow = true;
   group.add(linkDeck);
 
   // =========================================================================
@@ -218,6 +219,7 @@ export function createCityGround(textures) {
       const segMesh = new THREE.Mesh(segGeo, roadMat);
       segMesh.position.set(mx, baseY + 0.01, mz);
       segMesh.rotation.y = ang;
+      segMesh.receiveShadow = true;
       group.add(segMesh);
 
       // Curb stone pieces hugging both sides (stepped cleanly in 3.2m runs)
@@ -266,6 +268,7 @@ export function createCityGround(textures) {
   fUv.needsUpdate = true;
   const fDeck = new THREE.Mesh(fRingGeo, matRoadMain);
   fDeck.position.set(FOUNTAIN_LOCAL.lx, tier1Y + 0.02, FOUNTAIN_LOCAL.lz);
+  fDeck.receiveShadow = true;
   group.add(fDeck);
 
   // Fountain Square curb ring (openings at SE boulevard & N stair)
@@ -402,16 +405,19 @@ export function createCityGround(textures) {
     crescent.position.set(STATUE_PLAZA_LOCAL.lx, tier2Y + 0.04, STATUE_PLAZA_LOCAL.lz);
     group.add(crescent);
 
-    // Deterministic wildflowers, bushes & accent boulders around crescent lawn
+    // Deterministic wildflowers, lush round shrubs & grass tufts around crescent lawn
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
       if (Math.abs(Math.sin(a)) < 0.44 && Math.cos(a) > 0) continue; // keep stair approaches open
       const rr = innerR + 4.0 + (i % 3) * 3.8;
       const fx = STATUE_PLAZA_LOCAL.lx + Math.sin(a) * rr;
       const fz = STATUE_PLAZA_LOCAL.lz + Math.cos(a) * rr;
-      if (i % 3 === 0) bushRecords.push({ x: fx, y: tier2Y + 0.9, z: fz, s: 1.0 + (i % 2) * 0.35, rot: a });
+      if (i % 3 === 0) bushRecords.push({ x: fx, y: tier2Y + 0.04, z: fz, scale: 0.95 + (i % 3) * 0.16, rot: a, variant: i % 6 === 0 ? 'shrubWhite' : 'shrubGreen' });
       else if (i % 5 === 0) rockRecords.push({ x: fx, y: tier2Y + 0.38, z: fz, s: 0.72 + (i % 2) * 0.25, rot: a });
-      else flowerRecords.push({ x: fx, y: tier2Y + 0.16, z: fz, rot: a });
+      else {
+        bushRecords.push({ x: fx, y: tier2Y + 0.04, z: fz, scale: 0.72 + (i % 2) * 0.18, rot: a, variant: i % 4 === 0 ? 'shrubCrimson' : 'shrubWhite' });
+        grassTuftRecords.push({ x: fx + Math.cos(a) * 0.9, y: tier2Y + 0.04, z: fz + Math.sin(a) * 0.9, scale: 0.95, rot: a });
+      }
     }
   }
 
@@ -540,11 +546,37 @@ export function createCityGround(textures) {
     benchRecords.push({ x: p.lx - 4.8, y: p.y + 0.16, z: p.lz + 2.5, rotY: Math.PI });
     benchRecords.push({ x: p.lx + 4.8, y: p.y + 0.16, z: p.lz - 2.5, rotY: 0 });
 
-    // Flower beds arrayed deterministically in the 4 park quadrants
+    // Lush round leaf-card flower/shrub clusters hugging the 4 park corners, planter rims, & bench flanks
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        flowerRecords.push({ x: p.lx + sx * (p.w * 0.24), y: p.y + 0.22, z: p.lz + sz * (p.d * 0.24), rot: 0 });
-        bushRecords.push({ x: p.lx + sx * (p.w * 0.38), y: p.y + 0.85, z: p.lz + sz * (p.d * 0.16), s: 0.92, rot: sx + sz });
+        const qx = p.lx + sx * (p.w * 0.30);
+        const qz = p.lz + sz * (p.d * 0.26);
+        // Main rounded green shrub
+        bushRecords.push({ x: qx, y: p.y + 0.08, z: qz, scale: 1.08 + ((sx + sz + 2) % 3) * 0.12, rot: sx * 1.1 + sz * 0.7, variant: 'shrubGreen' });
+        // Paired blooming white or deep-crimson low shrub hugging corner
+        bushRecords.push({
+          x: p.lx + sx * (p.w * 0.22),
+          y: p.y + 0.08,
+          z: p.lz + sz * (p.d * 0.34),
+          scale: 0.76 + ((sx > 0 ? 1 : 0) * 0.16),
+          rot: sx * 2.2 - sz,
+          variant: (sx * sz > 0) ? 'shrubWhite' : 'shrubCrimson',
+        });
+        // Low wall-skirt shrub near side wall
+        bushRecords.push({
+          x: p.lx + sx * (p.w * 0.42),
+          y: p.y + 0.08,
+          z: p.lz + sz * (p.d * 0.18),
+          scale: 0.88,
+          rot: sx + sz,
+          variant: 'shrubGreen',
+        });
+        // Tall grass tufts encircling park beds & benches
+        grassTuftRecords.push(
+          { x: qx - sx * 1.2, y: p.y + 0.08, z: qz + sz * 0.9, scale: 0.96, rot: sx + sz * 1.7 },
+          { x: p.lx + sx * (p.w * 0.38), y: p.y + 0.08, z: p.lz + sz * (p.d * 0.36), scale: 1.08, rot: sz * 2.1 },
+          { x: p.lx + sx * 4.9, y: p.y + 0.08, z: p.lz + sz * 2.8, scale: 0.84, rot: sx * 0.9 }
+        );
       }
     }
 
@@ -570,22 +602,8 @@ export function createCityGround(textures) {
     group.add(cIM);
   }
 
-  if (bushRecords.length > 0) {
-    const bGeo = trackGeo(new THREE.PlaneGeometry(2.6, 1.9));
-    const bIM = new THREE.InstancedMesh(bGeo, matBushLeaf, bushRecords.length * 2);
-    for (let i = 0; i < bushRecords.length; i++) {
-      const b = bushRecords[i];
-      for (let k = 0; k < 2; k++) {
-        dummy.position.set(b.x, b.y, b.z);
-        dummy.rotation.set(0, b.rot + k * Math.PI * 0.5, 0);
-        dummy.scale.set(b.s, b.s * 0.85, b.s);
-        dummy.updateMatrix();
-        bIM.setMatrixAt(i * 2 + k, dummy.matrix);
-      }
-    }
-    bIM.instanceMatrix.needsUpdate = true;
-    group.add(bIM);
-  }
+  // Bushes, flowers & grass tufts are now rendered by unified HD-2D leaf-card InstancedMesh in cityInterior.js!
+  void flowerRecords;
 
   if (rockRecords.length > 0) {
     const rGeo = trackGeo(new THREE.DodecahedronGeometry(0.95, 0));
@@ -600,29 +618,6 @@ export function createCityGround(textures) {
     }
     rIM.instanceMatrix.needsUpdate = true;
     group.add(rIM);
-  }
-
-  if (flowerRecords.length > 0) {
-    const fGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.34, 0.45));
-    const fMat = trackMat(new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    const fIM = new THREE.InstancedMesh(fGeo, fMat, flowerRecords.length * 4);
-    const cols = [new THREE.Color(0xffe066), new THREE.Color(0xf48b99), new THREE.Color(0xfff4d6), new THREE.Color(0x88c8ff)];
-    for (let i = 0; i < flowerRecords.length; i++) {
-      const f = flowerRecords[i];
-      for (let k = 0; k < 4; k++) {
-        const ox = (k % 2 === 0 ? -0.45 : 0.45);
-        const oz = (k < 2 ? -0.35 : 0.35);
-        dummy.position.set(f.x + ox, f.y, f.z + oz);
-        dummy.rotation.set(0, f.rot + k * 0.7, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        fIM.setMatrixAt(i * 4 + k, dummy.matrix);
-        fIM.setColorAt(i * 4 + k, cols[(i + k) % cols.length]);
-      }
-    }
-    fIM.instanceMatrix.needsUpdate = true;
-    if (fIM.instanceColor) fIM.instanceColor.needsUpdate = true;
-    microGroup.add(fIM);
   }
 
   if (benchRecords.length > 0) {
@@ -665,6 +660,8 @@ export function createCityGround(textures) {
     stairLampPositions,
     lampCurbCandidates,
     aoRectRecords,
+    bushRecords,
+    grassTuftRecords,
     parkCount: PARKS.length,
     stairCount: STAIRS.length,
     dispose,

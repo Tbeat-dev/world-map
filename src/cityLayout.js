@@ -788,15 +788,34 @@ export const MARKET_STALLS_LOCAL = [
 function buildCityTrees() {
   const trees = [];
 
-  // 1. Trees inside the 4 framed architectural parks (kept >= 6.0m clear of central pergola!)
+  // 1. Asymmetric, multi-species trees inside the 4 framed architectural parks (clear of cross-walks & fountain!)
   for (const p of PARKS) {
-    const offs = [
-      [-p.w * 0.34, -p.d * 0.30, 1.24],
-      [p.w * 0.34, -p.d * 0.30, 1.18],
-      [-p.w * 0.34, p.d * 0.30, 1.20],
-      [p.w * 0.34, p.d * 0.30, 1.26],
-    ];
-    offs.forEach(([ox, oz, s], idx) => {
+    let layout = [];
+    if (p.feature === 'fountain') {
+      // Central park around mini fountain: 2 broad mossy oaks + 1 golden amber offset + 1 soft white-blossom + 1 blossom accent
+      layout = [
+        [-p.w * 0.34, -p.d * 0.28, 1.28, 'oak', 0.35],
+        [p.w * 0.31, -p.d * 0.24, 1.08, 'autumnGold', 2.15],
+        [-p.w * 0.28, p.d * 0.30, 0.94, 'whiteBlossom', 4.10],
+        [p.w * 0.36, p.d * 0.28, 1.22, 'oak', 1.42],
+        [-p.w * 0.42, p.d * 0.08, 0.78, 'blossom', 5.10],
+      ];
+    } else if (p.feature === 'planter') {
+      layout = [
+        [-p.w * 0.33, -p.d * 0.26, 1.26, 'oak', 0.85],
+        [p.w * 0.32, -p.d * 0.29, 1.12, 'jacaranda', 2.60],
+        [-p.w * 0.30, p.d * 0.31, 0.96, 'autumnGold', 4.35],
+        [p.w * 0.35, p.d * 0.25, 1.18, 'whiteBlossom', 1.75],
+      ];
+    } else {
+      layout = [
+        [-p.w * 0.35, -p.d * 0.29, 1.18, 'oak', 0.60],
+        [p.w * 0.33, -p.d * 0.26, 1.02, 'blossom', 2.40],
+        [-p.w * 0.33, p.d * 0.28, 0.94, 'whiteBlossom', 4.05],
+        [p.w * 0.36, p.d * 0.31, 1.24, 'autumnGold', 5.20],
+      ];
+    }
+    layout.forEach(([ox, oz, s, species, rot]) => {
       if (p.feature === 'pergola' && Math.hypot(ox, oz) < 6.5) return;
       trees.push({
         lx: Number((p.lx + ox).toFixed(1)),
@@ -804,23 +823,26 @@ function buildCityTrees() {
         tier: p.tier,
         y: p.y,
         scale: s,
-        rot: Number((idx * 1.4).toFixed(2)),
+        rot: Number(rot.toFixed(2)),
+        species,
         inPark: true,
         needsPlanter: false,
       });
     });
   }
 
-  // 2. Trees on crescent green lawn encircling Statue Plaza drum
+  // 2. Varied trees on crescent green lawn encircling Statue Plaza drum
   const crescentAngles = [0.68, 1.15, 1.72, 2.38, -0.68, -1.15, -1.72, -2.38];
+  const crescentSpecies = ['oak', 'autumnGold', 'oak', 'whiteBlossom', 'oak', 'blossom', 'oak', 'jacaranda'];
   crescentAngles.forEach((a, idx) => {
     trees.push({
       lx: Number((STATUE_PLAZA_LOCAL.lx + Math.sin(a) * (STATUE_PLAZA_LOCAL.r + 9.5)).toFixed(1)),
       lz: Number((STATUE_PLAZA_LOCAL.lz + Math.cos(a) * (STATUE_PLAZA_LOCAL.r + 9.5)).toFixed(1)),
       tier: 'tier2',
       y: tier2Y,
-      scale: 1.32,
-      rot: Number((idx * 0.9).toFixed(2)),
+      scale: 1.18 + (idx % 3) * 0.12,
+      rot: Number((idx * 1.13).toFixed(2)),
+      species: crescentSpecies[idx % crescentSpecies.length],
       inPark: true,
       needsPlanter: false,
     });
@@ -834,8 +856,9 @@ function buildCityTrees() {
         lz: pz,
         tier: 'cathedral',
         y: cathedralY,
-        scale: 1.24 + (idx % 2) * 0.12,
+        scale: 1.18 + (idx % 2) * 0.14,
         rot: Number(((idx + (side > 0 ? 2 : 0)) * 1.1).toFixed(2)),
+        species: idx % 3 === 1 ? 'whiteBlossom' : idx === 4 ? 'autumnGold' : 'oak',
         inPark: true,
         needsPlanter: false,
       });
@@ -845,27 +868,28 @@ function buildCityTrees() {
   // 4. Boulevard & Plaza street trees — ALWAYS paired with 3.2x3.2x0.48m stone planter boxes!
   const streetPlanters = [
     // Main SE Gate -> Fountain boulevard
-    [-9.8, 168, 'tier1'], [9.8, 168, 'tier1'],
-    [-9.8, 138, 'tier1'], [9.8, 138, 'tier1'],
-    [-9.8, 96, 'tier1'], [9.8, 96, 'tier1'],
-    [-9.8, 58, 'tier1'], [9.8, 58, 'tier1'],
-    [-22, 42, 'tier1'], [22, 42, 'tier1'],
+    [-9.8, 168, 'tier1', 'oak'], [9.8, 168, 'tier1', 'oak'],
+    [-9.8, 138, 'tier1', 'autumnGold'], [9.8, 138, 'tier1', 'oak'],
+    [-9.8, 96, 'tier1', 'oak'], [9.8, 96, 'tier1', 'whiteBlossom'],
+    [-9.8, 58, 'tier1', 'whiteBlossom'], [9.8, 58, 'tier1', 'oak'],
+    [-22, 42, 'tier1', 'oak'], [22, 42, 'tier1', 'autumnGold'],
     // Fountain corner planters
-    [-21, -22, 'tier1'], [21, -22, 'tier1'],
+    [-21, -22, 'tier1', 'blossom'], [21, -22, 'tier1', 'oak'],
     // Tier 2 central grand axis & avenue
-    [-10.2, -46, 'tier2'], [10.2, -46, 'tier2'],
-    [-10.2, -88, 'tier2'], [10.2, -88, 'tier2'],
-    [-40, -60, 'tier2'], [40, -60, 'tier2'],
-    [72, -60, 'tier2'], [114, -60, 'tier2'],
+    [-10.2, -46, 'tier2', 'oak'], [10.2, -46, 'tier2', 'whiteBlossom'],
+    [-10.2, -88, 'tier2', 'autumnGold'], [10.2, -88, 'tier2', 'oak'],
+    [-40, -60, 'tier2', 'oak'], [40, -60, 'tier2', 'blossom'],
+    [72, -60, 'tier2', 'whiteBlossom'], [114, -60, 'tier2', 'oak'],
   ];
-  streetPlanters.forEach(([lx, lz, tier], idx) => {
+  streetPlanters.forEach(([lx, lz, tier, species], idx) => {
     trees.push({
       lx,
       lz,
       tier,
       y: getTierYByName(tier),
-      scale: 1.06 + (idx % 3) * 0.08,
-      rot: Number((idx * 0.82).toFixed(2)),
+      scale: 0.96 + (idx % 3) * 0.10,
+      rot: Number((idx * 1.18).toFixed(2)),
+      species,
       inPark: false,
       needsPlanter: true,
     });

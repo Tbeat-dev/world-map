@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createHD2DTreeBatchSystem } from './trees.js';
 import {
   tier1Y,
   tier2Y,
@@ -28,12 +29,19 @@ import { applyWorldBoxUV } from './textures.js';
  * - Every barrel/crate/bunting sits inside `microGroup` (culled > PROP_LOD_RADIUS = 280m)
  * - Soft baked Contact AO decals (rect + disc InstancedMesh) under houses, parks, planters, landmarks & windmills
  */
+let _legacyCityHousesEnabled = false;
+
+export function setLegacyCityHousesEnabled(enabled) {
+  _legacyCityHousesEnabled = Boolean(enabled);
+}
+
 export function createCityInterior(textures, options = {}) {
   const group = new THREE.Group();
   group.name = 'city_interior_system';
 
   const microGroup = new THREE.Group();
   microGroup.name = 'city_interior_micro';
+  microGroup.userData._separateBatchZone = true;
   group.add(microGroup);
 
   const lib = createCityBuildingLibrary(textures);
@@ -58,14 +66,6 @@ export function createCityInterior(textures, options = {}) {
   const matStoneDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.city_wall_stone, color: 0xaab0b5 }));
   const matPlanterGrass = trackMat(new THREE.MeshLambertMaterial({ map: textures.park_grass, color: 0xffffff }));
   const matWater = trackMat(new THREE.MeshBasicMaterial({ color: 0x4bc3c9 }));
-  const matLeaf = trackMat(new THREE.MeshLambertMaterial({
-    map: textures.broadleaf,
-    alphaTest: 0.5,
-    transparent: false,
-    depthWrite: true,
-    side: THREE.DoubleSide,
-  }));
-  const matTrunk = trackMat(new THREE.MeshLambertMaterial({ map: textures.bark, color: 0x9b7e63 }));
   const matLampPost = trackMat(new THREE.MeshLambertMaterial({ color: 0x3b4042 }));
   const matLampGlow = trackMat(new THREE.MeshBasicMaterial({ color: 0xffd97d }));
   const matBarrel = trackMat(new THREE.MeshLambertMaterial({ color: 0x704626 }));
@@ -156,37 +156,46 @@ export function createCityInterior(textures, options = {}) {
   }
 
   // =========================================================================
-  // 2. ALL COMPOUND TUDOR BUILDINGS, BLACKSMITH, TAVERN, FLOWER SHOP
+  // 2. ALL COMPOUND TUDOR BUILDINGS (legacy box houses skipped when kit InstancedMesh active)
   // =========================================================================
+  let legacyHouseCount = 0;
   for (let i = 0; i < BUILDINGS_LOCAL.length; i++) {
     const b = BUILDINGS_LOCAL[i];
     const yBase = getTierYByName(b.tier);
-    let built = null;
-    const opts = {
-      roof: b.roof || 'terracotta',
-      wingRoof: b.wingRoof || 'teal',
-      accentRoof: b.accentRoof || 'terracotta',
-      ivy: Boolean(b.ivy),
-      lit: (i % 3 === 0),
-    };
-
-    if (b.type === 'E') built = lib.buildBlacksmithForgeE(opts);
-    else if (b.type === 'F') built = lib.buildTavernF(opts);
-    else if (b.type === 'FLOWER') built = lib.buildFlowerShopGreenhouse(opts);
-    else if (b.type === 'B') built = lib.buildLHouseB(opts);
-    else if (b.type === 'C') built = lib.buildMerchantTowerC(opts);
-    else if (b.type === 'D') built = lib.buildNobleVillaD(opts);
-    else built = lib.buildTownhouseA(opts);
-
-    const bGroup = built.group || built;
     const sc = b.scale || 1.0;
-    bGroup.position.set(b.lx, yBase, b.lz);
-    bGroup.rotation.y = b.rot || 0;
-    bGroup.scale.set(sc, sc, sc);
-    group.add(bGroup);
 
-    if (built.emberMeshes && built.emberMeshes.length) {
-      for (const em of built.emberMeshes) emberMeshes.push(em);
+    if (_legacyCityHousesEnabled) {
+      let built = null;
+      const opts = {
+        roof: b.roof || 'terracotta',
+        wingRoof: b.wingRoof || 'teal',
+        accentRoof: b.accentRoof || 'terracotta',
+        ivy: Boolean(b.ivy),
+        lit: (i % 3 === 0),
+      };
+
+      if (b.type === 'E') built = lib.buildBlacksmithForgeE(opts);
+      else if (b.type === 'F') built = lib.buildTavernF(opts);
+      else if (b.type === 'FLOWER') built = lib.buildFlowerShopGreenhouse(opts);
+      else if (b.type === 'B') built = lib.buildLHouseB(opts);
+      else if (b.type === 'C') built = lib.buildMerchantTowerC(opts);
+      else if (b.type === 'D') built = lib.buildNobleVillaD(opts);
+      else built = lib.buildTownhouseA(opts);
+
+      const bGroup = built.group || built;
+      bGroup.userData._isLegacyCityHouse = true;
+      bGroup.position.set(b.lx, yBase, b.lz);
+      bGroup.rotation.y = b.rot || 0;
+      bGroup.scale.set(sc, sc, sc);
+      group.add(bGroup);
+      legacyHouseCount++;
+
+      if (built.emberMeshes && built.emberMeshes.length) {
+        for (const em of built.emberMeshes) {
+          em.userData.dynamic = true;
+          emberMeshes.push(em);
+        }
+      }
     }
 
     // Contact AO rect sized footprint + 0.9m
@@ -238,7 +247,12 @@ export function createCityInterior(textures, options = {}) {
     if (st.kind === 'food') {
       const built = lib.buildCookingStall();
       obj = built.group;
-      if (built.emberMeshes) emberMeshes.push(...built.emberMeshes);
+      if (built.emberMeshes) {
+        for (const em of built.emberMeshes) {
+          em.userData.dynamic = true;
+          emberMeshes.push(em);
+        }
+      }
     } else if (st.kind === 'alchemy') {
       obj = lib.buildMarketStallRich(st.colorIdx, true);
     } else if (st.kind === 'quest') {
@@ -285,57 +299,68 @@ export function createCityInterior(textures, options = {}) {
   }
 
   // =========================================================================
-  // 4. TREES (INSTANCED) + 3.2x3.2x0.48m STONE PLANTERS FOR ALL STREET TREES
+  // 4. UNIFIED HD-2D TREES (Y-FORKED TRUNKS + LEAF-CARD CLOUDS) + PLANTERS
   // =========================================================================
+  const cityTreePlacements = [];
+  const cityShrubPlacements = [...(options.groundBushRecords || [])];
+  const cityGrassTufts = [...(options.groundGrassTuftRecords || [])];
   {
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.62, 4.8, 6));
-    trunkGeo.translate(0, 2.4, 0);
-    const trunkIM = new THREE.InstancedMesh(trunkGeo, matTrunk, TREES_LOCAL.length);
-
-    const cardParts = [];
-    for (let a = 0; a < 3; a++) {
-      const pg = new THREE.PlaneGeometry(5.6, 5.2);
-      pg.rotateY((a * Math.PI) / 3);
-      pg.translate(0, 5.8, 0);
-      cardParts.push(pg);
-    }
-    const canopyGeo = trackGeo(mergeGeometries(cardParts, false));
-    cardParts.forEach((g) => g.dispose());
-    const canopyIM = new THREE.InstancedMesh(canopyGeo, matLeaf, TREES_LOCAL.length);
-
     for (let i = 0; i < TREES_LOCAL.length; i++) {
       const t = TREES_LOCAL[i];
+      if (t.tier === 'cathedral') continue; // placed by architecture.js via shared HD-2D tree factory
       const baseY = t.y ?? getTierYByName(t.tier);
       const planterLift = t.needsPlanter ? 0.36 : 0;
-      dummy.position.set(t.lx, baseY + planterLift, t.lz);
-      dummy.rotation.set(0, t.rot || 0, 0);
-      dummy.scale.set(t.scale, t.scale, t.scale);
-      dummy.updateMatrix();
-      trunkIM.setMatrixAt(i, dummy.matrix);
-      canopyIM.setMatrixAt(i, dummy.matrix);
+      cityTreePlacements.push({
+        x: t.lx,
+        y: baseY + planterLift,
+        z: t.lz,
+        rot: t.rot || 0,
+        scale: t.scale || 1.0,
+        species: t.species || 'oak',
+      });
 
       if (t.needsPlanter) {
         planterRecords.push({ x: t.lx, y: baseY, z: t.lz });
         aoRectRecords.push({ x: t.lx, y: baseY + 0.03, z: t.lz, w: 4.1, d: 4.1, rotY: 0 });
+        // Low flowering shrub tufts inside stone planter rim
+        cityShrubPlacements.push({
+          x: t.lx + 0.72,
+          y: baseY + 0.44,
+          z: t.lz + 0.72,
+          scale: 0.46,
+          rot: i * 1.3,
+          variant: i % 2 === 0 ? 'shrubWhite' : 'shrubGreen',
+        });
+        cityGrassTufts.push(
+          { x: t.lx - 0.78, y: baseY + 0.48, z: t.lz + 0.65, scale: 0.78, rot: i * 0.9 },
+          { x: t.lx + 0.68, y: baseY + 0.48, z: t.lz - 0.78, scale: 0.72, rot: i * 1.7 }
+        );
       } else {
-        aoDiscRecords.push({ x: t.lx, y: baseY + 0.04, z: t.lz, r: 2.8 * t.scale });
+        aoDiscRecords.push({ x: t.lx, y: baseY + 0.04, z: t.lz, r: 3.1 * t.scale });
+        // Tall grass tufts & low collar shrubs hugging roots of park trees!
+        cityGrassTufts.push(
+          { x: t.lx + 0.85, y: baseY + 0.06, z: t.lz + 0.55, scale: 0.95, rot: i * 0.8 },
+          { x: t.lx - 0.75, y: baseY + 0.06, z: t.lz - 0.65, scale: 0.88, rot: i * 2.1 }
+        );
       }
     }
-    trunkIM.instanceMatrix.needsUpdate = true;
-    canopyIM.instanceMatrix.needsUpdate = true;
-    group.add(trunkIM, canopyIM);
+
+    const hd2dCityFoliage = createHD2DTreeBatchSystem(cityTreePlacements, {
+      name: 'hd2d_city_park_trees',
+      shrubs: cityShrubPlacements,
+      grassTufts: cityGrassTufts,
+      cullTier: 'far',
+    });
+    group.add(hd2dCityFoliage.group);
+    disposables.push(hd2dCityFoliage);
   }
 
-  // Batched 3.2x3.2x0.48m stone planter boxes filled with park_grass + tiny flowers!
+  // Batched 3.2x3.2x0.48m stone planter boxes filled with muted mossy park_grass!
   if (planterRecords.length > 0) {
     const rimGeo = trackGeo(applyWorldBoxUV(new THREE.BoxGeometry(3.2, 0.48, 3.2), 3.2, 0.48, 3.2, UV_TILE_WALL_STONE));
     const rimIM = new THREE.InstancedMesh(rimGeo, matStoneTrim, planterRecords.length);
     const soilGeo = trackGeo(applyWorldBoxUV(new THREE.BoxGeometry(2.6, 0.14, 2.6), 2.6, 0.14, 2.6, UV_TILE_PARK_GRASS));
     const soilIM = new THREE.InstancedMesh(soilGeo, matPlanterGrass, planterRecords.length);
-    const pfGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.24, 0.32));
-    const pfMat = trackMat(new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    const pfIM = new THREE.InstancedMesh(pfGeo, pfMat, planterRecords.length * 4);
-    const cols = [new THREE.Color(0xffe066), new THREE.Color(0xf28c98), new THREE.Color(0xfff4d6), new THREE.Color(0x90d0ff)];
     for (let i = 0; i < planterRecords.length; i++) {
       const p = planterRecords[i];
       dummy.position.set(p.x, p.y + 0.24, p.z);
@@ -346,21 +371,10 @@ export function createCityInterior(textures, options = {}) {
       dummy.position.set(p.x, p.y + 0.46, p.z);
       dummy.updateMatrix();
       soilIM.setMatrixAt(i, dummy.matrix);
-      for (let k = 0; k < 4; k++) {
-        const ox = k % 2 === 0 ? -0.9 : 0.9;
-        const oz = k < 2 ? -0.9 : 0.9;
-        dummy.position.set(p.x + ox, p.y + 0.58, p.z + oz);
-        dummy.rotation.set(0, (i + k) * 0.6, 0);
-        dummy.updateMatrix();
-        pfIM.setMatrixAt(i * 4 + k, dummy.matrix);
-        pfIM.setColorAt(i * 4 + k, cols[(i + k) % cols.length]);
-      }
     }
     rimIM.instanceMatrix.needsUpdate = true;
     soilIM.instanceMatrix.needsUpdate = true;
-    pfIM.instanceMatrix.needsUpdate = true;
-    if (pfIM.instanceColor) pfIM.instanceColor.needsUpdate = true;
-    group.add(rimIM, soilIM, pfIM);
+    group.add(rimIM, soilIM);
   }
 
   // =========================================================================
@@ -541,6 +555,7 @@ export function createCityInterior(textures, options = {}) {
     group,
     microGroup,
     buildingCount: BUILDINGS_LOCAL.length,
+    legacyHouseCount,
     treeCount: TREES_LOCAL.length,
     planterCount: planterRecords.length,
     lampPositions: lampRecords,
