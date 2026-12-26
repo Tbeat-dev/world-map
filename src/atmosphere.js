@@ -13,14 +13,14 @@ export const LIGHTING_PRESETS = {
     skyMid: new THREE.Color('#c8d7dc'),
     skyHorizon: new THREE.Color('#f2dac2'),
     sunDir: new THREE.Vector3(0.42, 0.31, -0.85).normalize(),
-    sunColor: new THREE.Color('#ffe7b8'),
+    sunColor: new THREE.Color('#ffe9c4'),
     sunDiscColor: new THREE.Color('#fff9e6'),
-    sunIntensity: 2.40,
+    sunIntensity: 2.30,
     hemiSky: new THREE.Color('#7da5c4'),
     hemiGround: new THREE.Color('#254252'),
-    hemiIntensity: 1.18,
-    fogColor: new THREE.Color('#e0cab6'),
-    fogDensity: 0.00068,
+    hemiIntensity: 0.42,
+    fogColor: new THREE.Color('#7faad6'),
+    fogDensity: 0.00046,
     grassTip: new THREE.Color('#d2e475'),
     cloudTint: new THREE.Color('#fff2e0'),
     pollenColor: new THREE.Color('#fff8dc'),
@@ -50,14 +50,14 @@ export const LIGHTING_PRESETS = {
     skyMid: new THREE.Color('#74c0f4'),
     skyHorizon: new THREE.Color('#d8edf5'),
     sunDir: new THREE.Vector3(0.48, 0.78, 0.38).normalize(),
-    sunColor: new THREE.Color('#fff5db'),
+    sunColor: new THREE.Color('#ffe9c4'),
     sunDiscColor: new THREE.Color('#fffef2'),
-    sunIntensity: 2.15,
+    sunIntensity: 2.20,
     hemiSky: new THREE.Color('#8ec2e8'),
     hemiGround: new THREE.Color('#34525e'),
-    hemiIntensity: 1.24,
-    fogColor: new THREE.Color('#bdd7e6'),
-    fogDensity: 0.00056,
+    hemiIntensity: 0.40,
+    fogColor: new THREE.Color('#7faad6'),
+    fogDensity: 0.00042,
     grassTip: new THREE.Color('#b0db46'),
     cloudTint: new THREE.Color('#ffffff'),
     pollenColor: new THREE.Color('#fffbe8'),
@@ -87,14 +87,14 @@ export const LIGHTING_PRESETS = {
     skyMid: new THREE.Color('#9a89b5'),
     skyHorizon: new THREE.Color('#ffcb94'),
     sunDir: new THREE.Vector3(-0.76, 0.32, -0.58).normalize(),
-    sunColor: new THREE.Color('#ffb86c'),
+    sunColor: new THREE.Color('#ffcb8a'),
     sunDiscColor: new THREE.Color('#ffefc0'),
-    sunIntensity: 2.45,
-    hemiSky: new THREE.Color('#c2a9d0'),
-    hemiGround: new THREE.Color('#586a4c'),
-    hemiIntensity: 1.60,
-    fogColor: new THREE.Color('#ebc6a4'),
-    fogDensity: 0.00072,
+    sunIntensity: 2.15,
+    hemiSky: new THREE.Color('#8aa0c2'),
+    hemiGround: new THREE.Color('#3a483a'),
+    hemiIntensity: 0.38,
+    fogColor: new THREE.Color('#a48674'),
+    fogDensity: 0.00048,
     grassTip: new THREE.Color('#e0bd45'),
     cloudTint: new THREE.Color('#ffdcba'),
     pollenColor: new THREE.Color('#ffe59c'),
@@ -124,14 +124,14 @@ export const LIGHTING_PRESETS = {
     skyMid: new THREE.Color('#192d52'),
     skyHorizon: new THREE.Color('#2f4c73'),
     sunDir: new THREE.Vector3(0.45, 0.62, -0.64).normalize(),
-    sunColor: new THREE.Color('#9ec4f5'),
-    sunDiscColor: new THREE.Color('#edf4ff'),
-    sunIntensity: 0.92,
-    hemiSky: new THREE.Color('#4b72a8'),
-    hemiGround: new THREE.Color('#1f3632'),
-    hemiIntensity: 0.90,
-    fogColor: new THREE.Color('#223957'),
-    fogDensity: 0.00068,
+    sunColor: new THREE.Color('#7fa6de'),
+    sunDiscColor: new THREE.Color('#d2e2f7'),
+    sunIntensity: 0.46,
+    hemiSky: new THREE.Color('#2b4870'),
+    hemiGround: new THREE.Color('#101c26'),
+    hemiIntensity: 0.22,
+    fogColor: new THREE.Color('#0b1528'),
+    fogDensity: 0.00048,
     grassTip: new THREE.Color('#4f8059'),
     cloudTint: new THREE.Color('#7c93b5'),
     pollenColor: new THREE.Color('#ffe899'),
@@ -288,14 +288,15 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
     textures.cloud = null;
   }
 
-  const fog = new THREE.FogExp2(
+  const fog = new THREE.Fog(
     LIGHTING_PRESETS.morning.fogColor.getHex(),
-    LIGHTING_PRESETS.morning.fogDensity
+    200,
+    1550
   );
   scene.fog = fog;
   scene.background = LIGHTING_PRESETS.morning.fogColor.clone();
 
-  const sunLight = new THREE.DirectionalLight(0xffe7b8, 2.85);
+  const sunLight = new THREE.DirectionalLight(0xffe9c4, 2.30);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   sunLight.shadow.camera.left = -SHADOW_FRUSTUM_DEFAULT;
@@ -310,7 +311,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0x7ca6cc, 0x263f54, 1.05);
+  const hemiLight = new THREE.HemisphereLight(0x7ca6cc, 0x263f54, 0.42);
   scene.add(hemiLight);
 
   const roundBokehTex = createRoundBokehTexture();
@@ -322,12 +323,21 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
   const activeSunDir = currentPreset.sunDir.clone();
   let nearShadowsEnabled = true;
 
-  function updateNearShadow(focusPos, camPos = null) {
+  function updateNearShadow(focusPos, camPos = null, fixedHalfExtent = 0) {
     if (!focusPos) return;
-    if (camPos) {
+    if (fixedHalfExtent > 0) {
+      if (Math.abs(fixedHalfExtent - _currentFrustumHalf) > 0.5) {
+        _currentFrustumHalf = fixedHalfExtent;
+        sunLight.shadow.camera.left = -fixedHalfExtent;
+        sunLight.shadow.camera.right = fixedHalfExtent;
+        sunLight.shadow.camera.top = fixedHalfExtent;
+        sunLight.shadow.camera.bottom = -fixedHalfExtent;
+        sunLight.shadow.camera.updateProjectionMatrix();
+      }
+    } else if (camPos) {
       const camDist = camPos.distanceTo(focusPos);
       const desiredHalf = Math.max(SHADOW_FRUSTUM_MIN, Math.min(SHADOW_FRUSTUM_MAX, camDist * 0.34));
-      if (Math.abs(desiredHalf - _currentFrustumHalf) > 6.0) {
+      if (Math.abs(desiredHalf - _currentFrustumHalf) > 12.0) {
         _currentFrustumHalf = desiredHalf;
         sunLight.shadow.camera.left = -desiredHalf;
         sunLight.shadow.camera.right = desiredHalf;
@@ -361,7 +371,8 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
 
     sunLight.target.position.copy(_snappedTarget);
     sunLight.target.updateMatrixWorld();
-    sunLight.position.copy(_snappedTarget).addScaledVector(sunDir, 220);
+    const pullBack = fixedHalfExtent > 0 ? Math.max(45, fixedHalfExtent * 2.2) : 220;
+    sunLight.position.copy(_snappedTarget).addScaledVector(sunDir, pullBack);
     sunLight.updateMatrixWorld();
   }
 
@@ -374,7 +385,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
     if (!st) return;
     activeSunDir.copy(st.sunDir);
     fog.color.copy(st.fogColor);
-    fog.density = st.fogDensity;
+    if (fog.isFogExp2) fog.density = st.fogDensity;
     scene.background.copy(st.fogColor);
 
     sunLight.color.copy(st.sunColor);
@@ -382,7 +393,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
 
     hemiLight.color.copy(st.hemiSky);
     hemiLight.groundColor.copy(st.hemiGround);
-    hemiLight.intensity = st.hemiIntensity * (st.presetId === 'night' ? 1.0 : 1.05);
+    hemiLight.intensity = st.hemiIntensity;
 
     if (st.presetId && LIGHTING_PRESETS[st.presetId]) {
       currentPreset = LIGHTING_PRESETS[st.presetId];
@@ -395,7 +406,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
     activeSunDir.copy(preset.sunDir);
 
     fog.color.copy(preset.fogColor);
-    fog.density = preset.fogDensity;
+    if (fog.isFogExp2) fog.density = preset.fogDensity;
     scene.background.copy(preset.fogColor);
 
     sunLight.position.copy(preset.sunDir).multiplyScalar(105);
@@ -434,7 +445,17 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
     }
   }
 
+  let particlesVisible = true;
+  let lastParticleUploadTime = -99;
+
+  function setParticlesVisible(visible) {
+    particlesVisible = Boolean(visible);
+    pollen.points.visible = particlesVisible;
+    pollen.orbPoints.visible = particlesVisible;
+  }
+
   function update(dt, elapsedTime, windStrength, camPos = null, biomeId = 'meadow') {
+    if (!particlesVisible) return;
     const windMul = 0.55 + windStrength * 0.75;
     const cx = camPos ? camPos.x : 0;
     const cz = camPos ? camPos.z : 0;
@@ -460,10 +481,12 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
 
     const fallSpeed = biomeId === 'autumn' ? -1.35 : biomeId === 'highland' ? -1.75 : 0.0;
     wrapParticleLayer(pollen.positions, pollen.seeds, pollen.count, dt, elapsedTime, windMul, fallSpeed, cx, cz, baseY, 34, 1.0);
-    pollen.geo.attributes.position.needsUpdate = true;
-
     wrapParticleLayer(pollen.orbPositions, pollen.orbSeeds, pollen.orbCount, dt, elapsedTime, windMul, fallSpeed * 0.45, cx, cz, baseY, 30, 0.7);
-    pollen.orbGeo.attributes.position.needsUpdate = true;
+    if (elapsedTime - lastParticleUploadTime >= 0.033) {
+      lastParticleUploadTime = elapsedTime;
+      pollen.geo.attributes.position.needsUpdate = true;
+      pollen.orbGeo.attributes.position.needsUpdate = true;
+    }
   }
 
   function dispose() {
@@ -482,6 +505,7 @@ export function createAtmosphere(scene, textures, initialPresetKey = 'morning') 
     applyDayNightState,
     update,
     updateNearShadow,
+    setParticlesVisible,
     getShadowFrustumSize: () => Math.round(_currentFrustumHalf * 2),
     setNearShadowsEnabled,
     isNearShadowsEnabled: () => nearShadowsEnabled,

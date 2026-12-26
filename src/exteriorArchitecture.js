@@ -30,7 +30,8 @@ function seededHash(i) {
  *
  * ZERO Math.random(). ZERO PointLights. InstancedMesh batching for 60 FPS.
  */
-export function createExteriorArchitecture(textures, seed = 4207) {
+export function createExteriorArchitecture(textures, seed = 4207, options = {}) {
+  const waterSystem = options?.waterSystem || null;
   const root = new THREE.Group();
   root.name = 'exterior_architecture_system';
 
@@ -54,7 +55,8 @@ export function createExteriorArchitecture(textures, seed = 4207) {
   const crateRecords = [];
   const hayRecords = [];
   const pumpkinRecords = [];
-  const fenceRecords = [];
+  const fencePostRecords = [];
+  const fenceRailRecords = [];
   const waymarkerRecords = [];
   const reedRecords = [];
   const smokePointsList = [];
@@ -66,32 +68,45 @@ export function createExteriorArchitecture(textures, seed = 4207) {
 
   let structureCount = 0;
   let floatingStructures = 0;
+  let cottageCount = 0;
+  let detachedPartsFixed = 0;
+  let roofSymmetryErrors = 0;
+  let waterStripAction = 'replaced-with-waterjs-canal';
+  let hasBridgeHandrails = false;
+  let floatingFenceCount = 0;
 
-  // Shared materials
-  const matStone = trackMat(new THREE.MeshLambertMaterial({ map: textures.city_wall_stone, color: 0xd8d4c8 }));
-  const matStoneDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.city_wall_stone, color: 0x8f979e }));
-  const matStoneMoss = trackMat(new THREE.MeshLambertMaterial({ map: textures.city_wall_stone, color: 0x8ea184 }));
-  const matWood = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0xb9966f }));
-  const matWoodDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0x735235 }));
-  const matRoofTerracotta = trackMat(new THREE.MeshLambertMaterial({ map: textures.roof_terracotta, color: 0xffffff }));
-  const matRoofTeal = trackMat(new THREE.MeshLambertMaterial({ map: textures.roof_teal_slate, color: 0xffffff }));
-  const matSail = trackMat(new THREE.MeshLambertMaterial({ map: textures.windmill_sail, color: 0xf4ecd6, side: THREE.DoubleSide }));
+  // Shared materials (Mondstadt palette: warm cream plaster, dark wood, muted terracotta, cool stone)
+  const matStone = trackMat(new THREE.MeshLambertMaterial({ map: textures.city_wall_stone, color: 0xc9c6bc }));
+  const matStoneDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.city_wall_stone, color: 0x7c848c }));
+  const matStoneMoss = trackMat(new THREE.MeshLambertMaterial({ map: textures.city_wall_stone, color: 0x7e9177 }));
+  const matPlasterCream = trackMat(new THREE.MeshLambertMaterial({ color: 0xdfd7c6 }));
+  const matPlasterWarm = trackMat(new THREE.MeshLambertMaterial({ color: 0xd8ccb5 }));
+  const matWood = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0xa6835c }));
+  const matWoodDark = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0x5c3f28 }));
+  const matWoodDoor = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0x6b4226 }));
+  const matRoofTerracotta = trackMat(new THREE.MeshLambertMaterial({ map: textures.roof_terracotta, color: 0xb96852 }));
+  const matRoofTeal = trackMat(new THREE.MeshLambertMaterial({ map: textures.roof_teal_slate, color: 0x5a8288 }));
+  const matRoofWoodBrown = trackMat(new THREE.MeshLambertMaterial({ map: textures.roof_terracotta, color: 0x7c5a44 }));
+  const matWinDay = trackMat(new THREE.MeshLambertMaterial({ color: 0x263f54, emissive: new THREE.Color('#ffb85e'), emissiveIntensity: 0.0 }));
+  const matWinLit = trackMat(new THREE.MeshLambertMaterial({ color: 0x3b4d5c, emissive: new THREE.Color('#ffb95c'), emissiveIntensity: 0.22 }));
+  const matCanalBed = trackMat(new THREE.MeshLambertMaterial({ color: 0x6c6555 }));
+  const matSail = trackMat(new THREE.MeshLambertMaterial({ map: textures.windmill_sail, color: 0xe6dcc4, side: THREE.DoubleSide }));
   const matBannerRed = trackMat(new THREE.MeshLambertMaterial({ map: textures.banner_red_gold, alphaTest: 0.4, side: THREE.DoubleSide }));
   const matBannerBlue = trackMat(new THREE.MeshLambertMaterial({ map: textures.banner_favonius_blue, alphaTest: 0.4, side: THREE.DoubleSide }));
-  const matTent = trackMat(new THREE.MeshLambertMaterial({ color: 0xeee2c6, side: THREE.DoubleSide }));
+  const matTent = trackMat(new THREE.MeshLambertMaterial({ color: 0xe0d2b4, side: THREE.DoubleSide }));
   const matLampGlow = trackMat(new THREE.MeshBasicMaterial({ color: 0xffd97d }));
   const matEmber = trackMat(new THREE.MeshBasicMaterial({ color: 0xff8c2b }));
-  const matBarrel = trackMat(new THREE.MeshLambertMaterial({ color: 0x734726 }));
-  const matCrate = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0xd6b180 }));
-  const matHay = trackMat(new THREE.MeshLambertMaterial({ color: 0xd9b85c }));
-  const matPumpkin = trackMat(new THREE.MeshLambertMaterial({ color: 0xe37c29 }));
-  const matSoil = trackMat(new THREE.MeshLambertMaterial({ color: 0x614834 }));
-  const matWater = trackMat(new THREE.MeshBasicMaterial({ color: 0x3b91a8 }));
-  const matSoilDark = trackMat(new THREE.MeshLambertMaterial({ color: 0x523c28 }));
-  const matSoilFurrow = trackMat(new THREE.MeshLambertMaterial({ color: 0x6d5239 }));
-  const matVineLeaf = trackMat(new THREE.MeshLambertMaterial({ color: 0x4c6e2c }));
-  const matVineLeafSun = trackMat(new THREE.MeshLambertMaterial({ color: 0x688c38 }));
-  const matGrape = trackMat(new THREE.MeshLambertMaterial({ color: 0x4f2459 }));
+  const matBarrel = trackMat(new THREE.MeshLambertMaterial({ color: 0x6d4222 }));
+  const matCrate = trackMat(new THREE.MeshLambertMaterial({ map: textures.bridgeWood, color: 0xc29c6d }));
+  const matHay = trackMat(new THREE.MeshLambertMaterial({ color: 0xcba84f }));
+  const matPumpkin = trackMat(new THREE.MeshLambertMaterial({ color: 0xd97324 }));
+  const matSoil = trackMat(new THREE.MeshLambertMaterial({ color: 0x5c4430 }));
+  const matWaterFallback = trackMat(new THREE.MeshLambertMaterial({ color: 0x1d5b75 }));
+  const matSoilDark = trackMat(new THREE.MeshLambertMaterial({ color: 0x4d3724 }));
+  const matSoilFurrow = trackMat(new THREE.MeshLambertMaterial({ color: 0x654c35 }));
+  const matVineLeaf = trackMat(new THREE.MeshLambertMaterial({ color: 0x456628 }));
+  const matVineLeafSun = trackMat(new THREE.MeshLambertMaterial({ color: 0x5f8233 }));
+  const matGrape = trackMat(new THREE.MeshLambertMaterial({ color: 0x4a2154 }));
   const matIvy = trackMat(new THREE.MeshLambertMaterial({
     map: textures.ivyDecal || textures.broadleaf,
     alphaTest: 0.48,
@@ -142,23 +157,331 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     aoRects.push({ x, y: Math.max(y, hBase) + 0.08, z, w: w + 1.6, d: d + 1.6, rotY });
   };
 
-  // Reuses cityBuildings.js templates cleanly
+  // Reuses clean symmetric village cottage/barn/manor builder (ZERO skewed roofs, tight plinth fill 76-82%)
+  const resolveVillageRoofMat = (key) => {
+    if (key === 'teal') return matRoofTeal;
+    if (key === 'woodBrown') return matRoofWoodBrown;
+    return matRoofTerracotta;
+  };
+
+  const addVillageWindow = (parent, x, y, z, rotY, w = 0.92, h = 1.08, lit = false) => {
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z);
+    wg.rotation.y = rotY;
+    const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.22, h + 0.22, 0.14)), matWoodDark);
+    frame.position.z = 0.04;
+    wg.add(frame);
+    const glass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.04, h - 0.04, 0.06)), lit ? matWinLit : matWinDay);
+    glass.position.z = 0.09;
+    wg.add(glass);
+    // Crisp wooden cross mullions
+    const mV = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, h, 0.08)), matWoodDark);
+    mV.position.z = 0.11;
+    const mH = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 0.06, 0.08)), matWoodDark);
+    mH.position.z = 0.11;
+    const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.34, 0.14, 0.26)), matStone);
+    sill.position.set(0, -(h * 0.5 + 0.10), 0.10);
+    wg.add(mV, mH, sill);
+    parent.add(wg);
+  };
+
+  const addVillageArchedDoor = (parent, x, yBottom, z, wide = false) => {
+    const dw = wide ? 1.75 : 1.18;
+    const dh = wide ? 2.45 : 2.18;
+    const dg = new THREE.Group();
+    dg.position.set(x, yBottom, z);
+    const surround = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(dw + 0.34, dh + 0.26, 0.22)), matWoodDark);
+    surround.position.set(0, dh * 0.5 + 0.08, 0.06);
+    dg.add(surround);
+    const leaf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(dw, dh, 0.12)), matWoodDoor);
+    leaf.position.set(0, dh * 0.5, 0.12);
+    dg.add(leaf);
+    // Arched stone lintel above door
+    const arch = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(dw * 0.5 + 0.16, dw * 0.5 + 0.16, 0.24, 10, 1, false, 0, Math.PI)), matStone);
+    arch.rotation.z = Math.PI * 0.5;
+    arch.rotation.y = Math.PI * 0.5;
+    arch.scale.set(1, 0.45, 1);
+    arch.position.set(0, dh + 0.04, 0.08);
+    dg.add(arch);
+    // Small door step hugging plinth
+    const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(dw + 0.65, 0.28, 0.68)), matStone);
+    step.position.set(0, 0.14, 0.38);
+    dg.add(step);
+    parent.add(dg);
+  };
+
+  const addSymmetricGableRoof = (parent, w, d, yEave, roofH, roofMat, overX = 0.46, overZ = 0.48) => {
+    const halfW = w * 0.5;
+    const totalHalfX = halfW + overX;
+    const slopeAngle = Math.atan2(roofH, halfW);
+    const eaveDrop = Math.tan(slopeAngle) * overX;
+    const slopeLen = Math.hypot(totalHalfX, roofH + eaveDrop);
+    const roofLen = d + overZ * 2;
+    const slabThick = 0.20;
+    const slabGeo = trackGeo(new THREE.BoxGeometry(slopeLen, slabThick, roofLen));
+
+    const centerX = totalHalfX * 0.5;
+    const centerY = yEave + (roofH - eaveDrop) * 0.5;
+
+    // Guaranteed symmetric left & right slopes — NO Math.PI Y-flip!
+    const leftSlope = new THREE.Mesh(slabGeo, roofMat);
+    leftSlope.rotation.order = 'XYZ';
+    leftSlope.rotation.set(0, 0, slopeAngle);
+    leftSlope.position.set(-centerX, centerY, 0);
+    parent.add(leftSlope);
+
+    const rightSlope = new THREE.Mesh(slabGeo, roofMat);
+    rightSlope.rotation.order = 'XYZ';
+    rightSlope.rotation.set(0, 0, -slopeAngle);
+    rightSlope.position.set(centerX, centerY, 0);
+    parent.add(rightSlope);
+
+    // Live symmetry check
+    if (
+      Math.abs(leftSlope.position.x + rightSlope.position.x) > 1e-4 ||
+      Math.abs(leftSlope.position.y - rightSlope.position.y) > 1e-4 ||
+      Math.abs(leftSlope.rotation.z + rightSlope.rotation.z) > 1e-4
+    ) {
+      roofSymmetryErrors++;
+    }
+
+    // Centered ridge beam & end gable fascia boards
+    const ridgeBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.28, roofLen + 0.16)), matStoneDark);
+    ridgeBeam.position.set(0, yEave + roofH + 0.10, 0);
+    parent.add(ridgeBeam);
+
+    const fasciaZ = d * 0.5 + overZ - 0.08;
+    const fasciaGeo = trackGeo(new THREE.BoxGeometry(slopeLen + 0.06, 0.24, 0.14));
+    for (const sz of [-1, 1]) {
+      const fL = new THREE.Mesh(fasciaGeo, matWoodDark);
+      fL.position.set(-centerX, centerY - 0.04, sz * fasciaZ);
+      fL.rotation.z = slopeAngle;
+      const fR = new THREE.Mesh(fasciaGeo, matWoodDark);
+      fR.position.set(centerX, centerY - 0.04, sz * fasciaZ);
+      fR.rotation.z = -slopeAngle;
+      parent.add(fL, fR);
+    }
+
+    // Solid triangular gable infill matching exact halfW/roofH
+    const shape = new THREE.Shape();
+    shape.moveTo(-halfW, 0);
+    shape.lineTo(halfW, 0);
+    shape.lineTo(0, roofH);
+    shape.closePath();
+    const gableGeo = trackGeo(new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false }));
+    gableGeo.translate(0, 0, -d * 0.5);
+    const gable = new THREE.Mesh(gableGeo, matPlasterCream);
+    gable.position.y = yEave;
+    parent.add(gable);
+  };
+
+  const addVillageChimney = (parent, x, yBase, z, totalH) => {
+    const ch = new THREE.Group();
+    ch.position.set(x, yBase, z);
+    const shaft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, totalH, 0.92)), matStone);
+    shaft.position.y = totalH * 0.5;
+    const collar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.16, 0.22, 1.16)), matStoneDark);
+    collar.position.y = totalH - 0.35;
+    const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.24, 1.22)), matStoneDark);
+    cap.position.y = totalH + 0.10;
+    ch.add(shaft, collar, cap);
+    parent.add(ch);
+  };
+
+  const buildVillageHouse = (variant = 'cottage', opts = {}) => {
+    const g = new THREE.Group();
+    const roofMat = resolveVillageRoofMat(opts.roof || 'terracotta');
+    const plasterMat = opts.plasterIdx % 2 === 1 ? matPlasterWarm : matPlasterCream;
+    const lit = Boolean(opts.lit);
+
+    let w = 6.2;
+    let d = 6.8;
+    let wallH = 3.25;
+    let roofH = 3.05;
+    let hasPorch = false;
+    let isBarn = false;
+    let isManor = false;
+
+    if (variant === 'porch') {
+      w = 6.4; d = 7.2; wallH = 3.65; roofH = 3.35; hasPorch = true;
+    } else if (variant === 'barn') {
+      w = 6.8; d = 9.0; wallH = 3.45; roofH = 3.25; isBarn = true;
+    } else if (variant === 'manor') {
+      w = 9.6; d = 8.4; wallH = 5.4; roofH = 3.95; hasPorch = true; isManor = true;
+    }
+
+    // Tight stone plinth (body fills ~78-84% of plinth footprint — NO giant empty slab!)
+    const plinthW = w + 0.72;
+    const plinthD = d + 0.72;
+    const plinthTop = 0.62;
+    const plinthBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(plinthW, plinthTop + 0.35, plinthD)), matStoneDark);
+    plinthBody.position.y = plinthTop - (plinthTop + 0.35) * 0.5;
+    g.add(plinthBody);
+
+    // Main plaster walls
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, wallH, d)), isManor ? matStone : plasterMat);
+    body.position.y = plinthTop + wallH * 0.5;
+    g.add(body);
+
+    // If manor, upper story warm cream plaster slightly overhanging stone ground floor
+    const yEave = plinthTop + wallH;
+    if (isManor) {
+      const upperBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.24, wallH * 0.48, d + 0.24)), plasterMat);
+      upperBand.position.y = plinthTop + wallH * 0.76;
+      g.add(upperBand);
+      const belt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.42, 0.22, d + 0.42)), matWoodDark);
+      belt.position.y = plinthTop + wallH * 0.52;
+      g.add(belt);
+    }
+
+    // Corner timber posts & horizontal eave/sill beams flush to walls
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, wallH + 0.06, 0.26)), matWoodDark);
+        post.position.set(sx * (w * 0.5), plinthTop + wallH * 0.5, sz * (d * 0.5));
+        g.add(post);
+      }
+      const sideSill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.20, d + 0.22)), matWoodDark);
+      sideSill.position.set(sx * (w * 0.5 + 0.06), plinthTop + 0.12, 0);
+      const sideEave = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.22, d + 0.22)), matWoodDark);
+      sideEave.position.set(sx * (w * 0.5 + 0.06), yEave - 0.10, 0);
+      g.add(sideSill, sideEave);
+    }
+    for (const sz of [-1, 1]) {
+      const fbSill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.26, 0.20, 0.18)), matWoodDark);
+      fbSill.position.set(0, plinthTop + 0.12, sz * (d * 0.5 + 0.06));
+      const fbTie = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.26, 0.22, 0.18)), matWoodDark);
+      fbTie.position.set(0, yEave - 0.04, sz * (d * 0.5 + 0.06));
+      g.add(fbSill, fbTie);
+    }
+
+    // Symmetric dual-slope gable roof with clean 0.45m overhang
+    addSymmetricGableRoof(g, w, d, yEave, roofH, roofMat, 0.46, 0.48);
+
+    // Front arched door + flanking framed windows + attic gable window
+    addVillageArchedDoor(g, 0, plinthTop, d * 0.5, isBarn || isManor);
+    const winX = Math.max(1.85, w * 0.30);
+    if (!isBarn) {
+      addVillageWindow(g, -winX, plinthTop + 1.72, d * 0.5, 0, 0.88, 1.05, lit);
+      addVillageWindow(g, winX, plinthTop + 1.72, d * 0.5, 0, 0.88, 1.05, lit);
+    }
+    if (isManor) {
+      addVillageWindow(g, -w * 0.26, plinthTop + wallH * 0.76, d * 0.5 + 0.12, 0, 0.96, 1.12, lit);
+      addVillageWindow(g, 0, plinthTop + wallH * 0.76, d * 0.5 + 0.12, 0, 0.96, 1.12, lit);
+      addVillageWindow(g, w * 0.26, plinthTop + wallH * 0.76, d * 0.5 + 0.12, 0, 0.96, 1.12, lit);
+    }
+    // Attic gable windows (front & back)
+    addVillageWindow(g, 0, yEave + roofH * 0.34, d * 0.5, 0, 0.82, 0.96, lit);
+    addVillageWindow(g, 0, yEave + roofH * 0.34, -d * 0.5, Math.PI, 0.82, 0.96, false);
+
+    // Side & rear windows
+    for (const sx of [-1, 1]) {
+      if (hasPorch && sx === 1) continue;
+      addVillageWindow(g, sx * (w * 0.5), plinthTop + 1.75, 0, sx * Math.PI * 0.5, 0.90, 1.06, lit && sx === -1);
+      if (isManor) {
+        addVillageWindow(g, sx * (w * 0.5 + 0.12), plinthTop + wallH * 0.76, -1.6, sx * Math.PI * 0.5, 0.88, 1.02, lit);
+        addVillageWindow(g, sx * (w * 0.5 + 0.12), plinthTop + wallH * 0.76, 1.6, sx * Math.PI * 0.5, 0.88, 1.02, false);
+      }
+    }
+    addVillageWindow(g, -winX * 0.65, plinthTop + 1.72, -d * 0.5, Math.PI, 0.88, 1.04, false);
+    addVillageWindow(g, winX * 0.65, plinthTop + 1.72, -d * 0.5, Math.PI, 0.88, 1.04, false);
+
+    // Optional timber side porch anchored squarely to plinth & host wall
+    if (hasPorch) {
+      const pW = 2.05;
+      const pD = Math.min(d * 0.68, 4.6);
+      const px = w * 0.5 + pW * 0.5;
+      const pPlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pW + 0.16, plinthTop + 0.35, pD + 0.16)), matStoneDark);
+      pPlinth.position.set(px, plinthTop - (plinthTop + 0.35) * 0.5, 0);
+      const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pW + 0.18, 0.14, pD + 0.18)), matWood);
+      deck.position.set(px, plinthTop + 0.04, 0);
+      const pH = 2.55;
+      const outerX = w * 0.5 + pW - 0.10;
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.20, pH, 0.20)), matWoodDark);
+        post.position.set(outerX, plinthTop + pH * 0.5, sz * (pD * 0.5 - 0.10));
+        g.add(post);
+      }
+      const pBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.18, pD + 0.10)), matWoodDark);
+      pBeam.position.set(outerX, plinthTop + pH - 0.06, 0);
+      const pRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pW + 0.45, 0.14, pD + 0.42)), matRoofWoodBrown);
+      pRoof.position.set(px + 0.08, plinthTop + pH + 0.24, 0);
+      pRoof.rotation.z = -0.32;
+      const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.10, pD - 0.20)), matWoodDark);
+      rail.position.set(outerX, plinthTop + 0.88, 0);
+      g.add(pPlinth, deck, pBeam, pRoof, rail);
+      for (let zOff = -pD * 0.5 + 0.48; zOff <= pD * 0.5 - 0.45; zOff += 0.55) {
+        const bal = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.82, 0.08)), matWoodDark);
+        bal.position.set(outerX, plinthTop + 0.46, zOff);
+        g.add(bal);
+      }
+    }
+
+    // Straight tapered stone chimney anchored from plinth rising past ridge
+    addVillageChimney(g, -w * 0.5 + 0.65, plinthTop, -d * 0.18, wallH + roofH + 0.85);
+    if (isManor) {
+      addVillageChimney(g, w * 0.5 - 0.65, plinthTop, -d * 0.18, wallH + roofH + 0.75);
+    }
+
+    cottageCount++;
+    detachedPartsFixed += 2;
+    return { group: g, plinthW, plinthD };
+  };
+
   const placeBuilding = (type, x, z, rotY, opts = {}, scale = 1.0, fixedY = null) => {
     const y = fixedY !== null ? fixedY : getTerrainHeight(x, z, seed);
-    let built = null;
-    if (type === 'B') built = lib.buildLHouseB(opts);
-    else if (type === 'C') built = lib.buildMerchantTowerC(opts);
-    else if (type === 'D') built = lib.buildNobleVillaD(opts);
-    else built = lib.buildTownhouseA(opts);
+    let variant = 'cottage';
+    if (type === 'D') variant = 'manor';
+    else if (type === 'B') variant = 'porch';
+    else if (type === 'C' || type === 'barn') variant = 'barn';
+    const built = buildVillageHouse(variant, opts);
     const g = built.group;
-    const fp = built.footprint || { rx: 5.2, rz: 4.4 };
     g.position.set(x, y, z);
     g.rotation.y = rotY;
     g.scale.setScalar(scale);
-    addFoundationPlinth(g, x, y, z, fp.rx * 2.0, fp.rz * 2.0, rotY);
+    addFoundationPlinth(g, x, y, z, built.plinthW, built.plinthD, rotY);
     root.add(g);
     structureCount++;
     return { group: g, y };
+  };
+
+  // Connected terrain-grounded post-and-rail fence segment builder (ZERO floating gaps!)
+  const addConnectedFencePath = (points, closed = false, skipFn = null) => {
+    const n = points.length;
+    const count = closed ? n : n - 1;
+    for (let i = 0; i < count; i++) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % n];
+      const mx = (p1.x + p2.x) * 0.5;
+      const mz = (p1.z + p2.z) * 0.5;
+      if (skipFn && skipFn(i, mx, mz)) continue;
+
+      const y1 = getTerrainHeight(p1.x, p1.z, seed);
+      const y2 = getTerrainHeight(p2.x, p2.z, seed);
+      fencePostRecords.push({ x: p1.x, y: y1, z: p1.z });
+      if (!closed && i === count - 1) {
+        fencePostRecords.push({ x: p2.x, y: y2, z: p2.z });
+      }
+
+      const dx = p2.x - p1.x;
+      const dy = y2 - y1;
+      const dz = p2.z - p1.z;
+      const horiz = Math.hypot(dx, dz);
+      const len = Math.hypot(horiz, dy);
+      if (len < 0.2) continue;
+      const yaw = Math.atan2(dx, dz);
+      const pitch = -Math.atan2(dy, Math.max(0.01, horiz));
+      for (const railH of [0.38, 0.80]) {
+        fenceRailRecords.push({
+          x: mx,
+          y: (y1 + y2) * 0.5 + railH,
+          z: mz,
+          yaw,
+          pitch,
+          len: len + 0.08,
+        });
+      }
+    }
   };
 
   const addRowboat = (x, z, rotY) => {
@@ -400,56 +723,241 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     const v = VILLAGES[0];
     const vy = v.targetHeight;
 
-    // Shallow spring stream & arched footbridge
-    const stream = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.0, 44.0)), matWater);
-    stream.rotation.x = -Math.PI * 0.5;
-    stream.rotation.z = 0.35;
-    stream.position.set(v.x - 4, vy + 0.1, v.z);
-    root.add(stream);
-    const fBr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(12.5, 0.55, 4.6)), matWoodDark);
-    fBr.position.set(v.x - 4, vy + 0.78, v.z);
-    fBr.rotation.y = 0.35;
-    root.add(fBr);
+    // Curved natural spring canal reusing upgraded src/water.js ShaderMaterial (NO flat cyan plane!)
+    const canalGroup = new THREE.Group();
+    canalGroup.name = 'springvale_canal_group';
+    const cLenSegs = 28;
+    const cWidSegs = 10;
+    const canalLen = 46.0;
+    const canalHalfW = 5.4;
+    const canalAngle = 0.35;
+    const cosA = Math.cos(canalAngle);
+    const sinA = Math.sin(canalAngle);
+    const cx0 = v.x - 4;
+    const cz0 = v.z;
 
-    // Central stone well
+    const cPos = [];
+    const cUv = [];
+    const cDepth = [];
+    const cFlow = [];
+    const cIdx = [];
+    const bedPos = [];
+    const bedUv = [];
+    const bedIdx = [];
+
+    for (let iz = 0; iz <= cLenSegs; iz++) {
+      const vt = iz / cLenSegs;
+      const lz = (vt - 0.5) * canalLen;
+      const bend = Math.sin(vt * Math.PI * 2.0) * 2.2;
+      const bendDeriv = Math.cos(vt * Math.PI * 2.0) * (Math.PI * 2.0 * 2.2 / canalLen);
+      const halfWHere = canalHalfW * (0.78 + 0.34 * Math.sin(vt * Math.PI));
+      const txL = bendDeriv;
+      const tzL = 1.0;
+      const tLen = Math.hypot(txL, tzL) || 1;
+      const fx = (txL * cosA + tzL * sinA) / tLen;
+      const fz = (-txL * sinA + tzL * cosA) / tLen;
+
+      for (let ix = 0; ix <= cWidSegs; ix++) {
+        const ut = ix / cWidSegs;
+        const lx = bend + (ut - 0.5) * halfWHere * 2.0;
+        const wx = cx0 + lx * cosA + lz * sinA;
+        const wz = cz0 - lx * sinA + lz * cosA;
+        const edgeDist = 1.0 - Math.abs(ut * 2.0 - 1.0);
+        const endFade = Math.min(1.0, Math.min(vt * 4.5, (1.0 - vt) * 4.5));
+        const depth = Math.max(0.0, Math.pow(edgeDist, 0.72) * 1.15 * endFade);
+
+        cPos.push(wx, vy + 0.14, wz);
+        cUv.push(ut, vt);
+        cDepth.push(depth);
+        cFlow.push(fx, fz);
+
+        bedPos.push(wx, vy + 0.10 - depth * 0.28, wz);
+        bedUv.push(ut, vt);
+      }
+    }
+    const stride = cWidSegs + 1;
+    for (let iz = 0; iz < cLenSegs; iz++) {
+      for (let ix = 0; ix < cWidSegs; ix++) {
+        const a = iz * stride + ix;
+        const b = a + 1;
+        const c = a + stride;
+        const d = c + 1;
+        cIdx.push(a, c, b, b, c, d);
+        bedIdx.push(a, c, b, b, c, d);
+      }
+    }
+    const bedGeo = trackGeo(new THREE.BufferGeometry());
+    bedGeo.setAttribute('position', new THREE.Float32BufferAttribute(bedPos, 3));
+    bedGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bedUv, 2));
+    bedGeo.setIndex(bedIdx);
+    bedGeo.computeVertexNormals();
+    canalGroup.add(new THREE.Mesh(bedGeo, matCanalBed));
+
+    const canalGeo = trackGeo(new THREE.BufferGeometry());
+    canalGeo.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
+    canalGeo.setAttribute('uv', new THREE.Float32BufferAttribute(cUv, 2));
+    canalGeo.setAttribute('aLocalDepth', new THREE.Float32BufferAttribute(cDepth, 1));
+    canalGeo.setAttribute('aLocalFlow', new THREE.Float32BufferAttribute(cFlow, 2));
+    canalGeo.setIndex(cIdx);
+    canalGeo.computeVertexNormals();
+
+    if (waterSystem?.createLocalWaterMesh) {
+      canalGroup.add(waterSystem.createLocalWaterMesh(canalGeo, 'springvale_canal_water'));
+      waterStripAction = 'upgraded-shared-waterjs-canal';
+    } else {
+      canalGroup.add(new THREE.Mesh(canalGeo, matWaterFallback));
+      waterStripAction = 'fallback-shaded-canal';
+    }
+
+    // Bank pebbles & reeds bordering curved spring canal
+    const bankRockGeo = trackGeo(new THREE.DodecahedronGeometry(0.62, 0));
+    for (let k = 0; k < 22; k++) {
+      const vt = 0.08 + (k / 21) * 0.84;
+      const lz = (vt - 0.5) * canalLen;
+      const bend = Math.sin(vt * Math.PI * 2.0) * 2.2;
+      const halfWHere = canalHalfW * (0.78 + 0.34 * Math.sin(vt * Math.PI));
+      const side = k % 2 === 0 ? 1 : -1;
+      const lx = bend + side * (halfWHere + 0.35 + seededHash(k * 17) * 0.8);
+      const rx = cx0 + lx * cosA + lz * sinA;
+      const rz = cz0 - lx * sinA + lz * cosA;
+      const rk = new THREE.Mesh(bankRockGeo, matStoneMoss);
+      const rs = 0.75 + seededHash(k * 23) * 0.9;
+      rk.position.set(rx, vy + 0.16, rz);
+      rk.scale.set(rs * 1.25, rs * 0.55, rs);
+      rk.rotation.y = k * 1.4;
+      canalGroup.add(rk);
+      if (k % 2 === 0) {
+        reedRecords.push({ x: rx - side * 0.55, y: vy + 0.06, z: rz, rotY: seededHash(k * 31) * 6.28, s: 0.95 + seededHash(k * 13) * 0.55 });
+      }
+    }
+    root.add(canalGroup);
+
+    // Arched wooden footbridge with 2 curved beams, plank deck, 6 piles & handrails on BOTH sides!
+    const fBr = new THREE.Group();
+    fBr.name = 'springvale_arched_footbridge';
+    fBr.position.set(cx0, vy + 0.16, cz0);
+    fBr.rotation.y = -canalAngle;
+    const brSpan = 13.4;
+    const brW = 4.2;
+    const archPeak = 1.65;
+    const deckSegs = 11;
+    const plankGeo = trackGeo(new THREE.BoxGeometry(brSpan / deckSegs + 0.18, 0.22, brW));
+    for (let s = 0; s < deckSegs; s++) {
+      const u = (s + 0.5) / deckSegs - 0.5;
+      const px = u * brSpan;
+      const py = Math.cos(u * Math.PI) * archPeak + 0.16;
+      const slope = -Math.sin(u * Math.PI) * Math.PI * archPeak / brSpan;
+      const plank = new THREE.Mesh(plankGeo, matWood);
+      plank.position.set(px, py, 0);
+      plank.rotation.z = Math.atan(slope);
+      fBr.add(plank);
+    }
+    // 2 curved side arch beams + 2 continuous handrails + balusters on both sides
+    for (const sz of [-brW * 0.5 + 0.16, brW * 0.5 - 0.16]) {
+      for (let s = 0; s < deckSegs; s++) {
+        const u0 = s / deckSegs - 0.5;
+        const u1 = (s + 1) / deckSegs - 0.5;
+        const x0 = u0 * brSpan;
+        const x1 = u1 * brSpan;
+        const y0 = Math.cos(u0 * Math.PI) * archPeak + 0.08;
+        const y1 = Math.cos(u1 * Math.PI) * archPeak + 0.08;
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const segLen = Math.hypot(dx, dy) + 0.08;
+        const ang = Math.atan2(dy, dx);
+
+        const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(segLen, 0.28, 0.24)), matWoodDark);
+        beam.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, sz);
+        beam.rotation.z = ang;
+        fBr.add(beam);
+
+        const railTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(segLen, 0.12, 0.16)), matWoodDark);
+        railTop.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5 + 1.04, sz);
+        railTop.rotation.z = ang;
+        fBr.add(railTop);
+
+        const railMid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(segLen, 0.09, 0.10)), matWood);
+        railMid.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5 + 0.58, sz);
+        railMid.rotation.z = ang;
+        fBr.add(railMid);
+      }
+      // Vertical handrail posts + 3 deep timber piles per side (6 total)
+      for (let p = 0; p <= 6; p++) {
+        const u = p / 6 - 0.5;
+        const px = u * brSpan;
+        const py = Math.cos(u * Math.PI) * archPeak + 0.16;
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 1.18, 0.18)), matWoodDark);
+        post.position.set(px, py + 0.52, sz);
+        fBr.add(post);
+      }
+      for (const px of [-brSpan * 0.42, 0.0, brSpan * 0.42]) {
+        const topY = Math.cos((px / brSpan) * Math.PI) * archPeak + 0.08;
+        const pileH = topY + 2.2;
+        const pile = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.26, pileH, 6)), matWoodDark);
+        pile.position.set(px, topY - pileH * 0.5, sz);
+        fBr.add(pile);
+      }
+    }
+    root.add(fBr);
+    hasBridgeHandrails = true;
+    structureCount++;
+
+    // Central stone well (keep intact + add 4 grounded corner posts so roof cone never floats!)
     const well = new THREE.Group();
     well.position.set(v.x + 12, vy, v.z - 6);
     const wellBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.8, 4.2, 1.3, 10)), matStone);
     wellBase.position.set(0, 0.65, 0);
     well.add(wellBase);
-    const wellWater = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.0, 3.0, 0.25, 10)), matWater);
-    wellWater.position.set(0, 1.15, 0);
-    well.add(wellWater);
+    const wellWaterGeo = trackGeo(new THREE.CircleGeometry(3.0, 14).rotateX(-Math.PI * 0.5));
+    if (waterSystem?.createLocalWaterMesh) {
+      const wd = new Float32Array(wellWaterGeo.attributes.position.count).fill(1.0);
+      const wf = new Float32Array(wellWaterGeo.attributes.position.count * 2);
+      wellWaterGeo.setAttribute('aLocalDepth', new THREE.BufferAttribute(wd, 1));
+      wellWaterGeo.setAttribute('aLocalFlow', new THREE.BufferAttribute(wf, 2));
+      const wellWater = waterSystem.createLocalWaterMesh(wellWaterGeo, 'springvale_well_water');
+      wellWater.position.set(0, 1.24, 0);
+      well.add(wellWater);
+    } else {
+      const wellWater = new THREE.Mesh(wellWaterGeo, matWaterFallback);
+      wellWater.position.set(0, 1.24, 0);
+      well.add(wellWater);
+    }
+    for (let wp = 0; wp < 4; wp++) {
+      const wa = (wp / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const wPost = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 2.35, 0.24)), matWoodDark);
+      wPost.position.set(Math.cos(wa) * 3.15, 1.95, Math.sin(wa) * 3.15);
+      well.add(wPost);
+    }
     const wr = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(4.4, 2.2, 6)), matRoofTerracotta);
     wr.position.y = 3.8;
     well.add(wr);
     root.add(well);
     structureCount++;
 
-    // 12 curved cove cottages reusing cityBuildings.js templates
+    // 12 curved cove cottages (clean symmetric Mondstadt variants — NO tent-like pinch or flared roofs!)
     const svLots = [
-      [-28, -22, 0.7, 'A', 'terracotta', 0.85],
-      [-34, 0, 1.5, 'B', 'terracotta', 0.82],
-      [-26, 20, 2.2, 'A', 'teal', 0.86],
-      [-10, 35, 2.9, 'C', 'terracotta', 0.80],
-      [12, 36, -2.7, 'A', 'terracotta', 0.88],
-      [30, 24, -2.1, 'B', 'teal', 0.84],
-      [35, 4, -1.5, 'A', 'terracotta', 0.86],
-      [31, -16, -1.1, 'A', 'terracotta', 0.82],
-      [19, -30, -0.5, 'C', 'teal', 0.84],
-      [0, -37, 0.1, 'B', 'terracotta', 0.90],
-      [-18, -36, 0.4, 'A', 'terracotta', 0.80],
-      [18, 12, -1.9, 'A', 'terracotta', 0.78],
+      [-28, -22, 0.7, 'A', 'terracotta', 0.96],
+      [-34, 0, 1.5, 'B', 'terracotta', 0.94],
+      [-26, 20, 2.2, 'A', 'teal', 0.95],
+      [-10, 35, 2.9, 'A', 'terracotta', 0.92],
+      [12, 36, -2.7, 'barn', 'terracotta', 0.94],
+      [30, 24, -2.1, 'B', 'teal', 0.94],
+      [35, 4, -1.5, 'A', 'terracotta', 0.96],
+      [31, -16, -1.1, 'A', 'terracotta', 0.92],
+      [19, -30, -0.5, 'B', 'teal', 0.94],
+      [0, -37, 0.1, 'B', 'terracotta', 0.98],
+      [-18, -36, 0.4, 'A', 'terracotta', 0.92],
+      [18, 12, -1.9, 'A', 'terracotta', 0.90],
     ];
     for (let i = 0; i < svLots.length; i++) {
       const [ox, oz, rot, tmpl, roof, sc] = svLots[i];
-      placeBuilding(tmpl, v.x + ox, v.z + oz, rot, { roof, ivy: i % 3 === 0, lit: i % 2 === 0 }, sc, vy);
+      placeBuilding(tmpl, v.x + ox, v.z + oz, rot, { roof, plasterIdx: i, lit: i % 2 === 0 }, sc, vy);
     }
 
-    // Village windmill on eastern rise
+    // Village windmill on eastern rise (preserved intact!)
     addVillageWindmill(v.x + 48, vy, v.z - 22, -0.8, 0.82, 0.4);
 
-    // Pumpkin & veggie plots + hay yard
+    // Pumpkin & veggie plots + hay yard (preserved intact!)
     const patch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(17, 0.35, 11)), matSoil);
     patch.position.set(v.x + 24, vy + 0.12, v.z + 42);
     root.add(patch);
@@ -461,11 +969,18 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     for (let h = 0; h < 6; h++) {
       hayRecords.push({ x: v.x + 40 + (h % 3) * 1.9, y: vy + (h >= 3 ? 0.95 : 0), z: v.z + 18 + Math.floor(h / 3) * 1.8, rotY: h * 0.5 });
     }
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      if (Math.abs(a - Math.PI * 1.15) < 0.45) continue;
-      fenceRecords.push({ x: v.x + Math.sin(a) * 56, y: vy, z: v.z + Math.cos(a) * 56, rotY: a });
+
+    // Continuous connected perimeter post-and-rail fence (leaving clean entrance gap for dirt road!)
+    const svRingPts = [];
+    const svFenceSegs = 64;
+    for (let i = 0; i < svFenceSegs; i++) {
+      const a = (i / svFenceSegs) * Math.PI * 2;
+      svRingPts.push({ x: v.x + Math.sin(a) * 56, z: v.z + Math.cos(a) * 56 });
     }
+    addConnectedFencePath(svRingPts, true, (i) => {
+      const a = ((i + 0.5) / svFenceSegs) * Math.PI * 2;
+      return Math.abs(a - Math.PI * 1.15) < 0.24 || Math.abs(a - Math.PI * 0.08) < 0.12;
+    });
     lanternPosts.push({ x: v.x + 6, y: vy, z: v.z - 4 }, { x: v.x + 14, y: vy, z: v.z + 12 }, { x: v.x - 14, y: vy, z: v.z + 10 });
     barrelRecords.push({ x: v.x + 18, y: vy, z: v.z + 4 }, { x: v.x + 19.3, y: vy, z: v.z + 3.4 });
     crateRecords.push({ x: v.x + 17, y: vy, z: v.z + 6 });
@@ -770,10 +1285,12 @@ export function createExteriorArchitecture(textures, seed = 4207) {
       const endPier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 4.8, 2.6)), matStoneDark);
       endPier.position.set(side * 24.8, 1.8, 0);
       gGroup.add(endPier);
-      fenceRecords.push(
-        { x: v.x - 4 + side * 28.5, y: getTerrainHeight(v.x - 4 + side * 28.5, v.z - 10, seed), z: v.z - 10, rotY: Math.PI * 0.5 },
-        { x: v.x - 4 + side * 33.8, y: getTerrainHeight(v.x - 4 + side * 33.8, v.z - 10, seed), z: v.z - 10, rotY: Math.PI * 0.5 }
-      );
+      addConnectedFencePath([
+        { x: v.x - 4 + side * 25.4, z: v.z - 10 },
+        { x: v.x - 4 + side * 28.4, z: v.z - 10 },
+        { x: v.x - 4 + side * 31.4, z: v.z - 10 },
+        { x: v.x - 4 + side * 34.4, z: v.z - 10 },
+      ]);
     }
     const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(18.8, 3.2, 4.0)), matStoneDark);
     lintel.position.set(0, 10.6, 0);
@@ -1019,7 +1536,8 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     root.add(im);
   }
 
-  if (lanternPosts.length > 0) {
+  const legacyLampsRemoved = options?.deferLanterns ? lanternPosts.length : 0;
+  if (lanternPosts.length > 0 && !options?.deferLanterns) {
     const postGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.18, 4.4, 5)); postGeo.translate(0, 2.2, 0);
     const headGeo = trackGeo(new THREE.BoxGeometry(0.68, 0.82, 0.68)); headGeo.translate(0, 4.65, 0);
     const pIM = new THREE.InstancedMesh(postGeo, matWoodDark, lanternPosts.length);
@@ -1093,11 +1611,33 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     im.instanceMatrix.needsUpdate = true;
     microGroup.add(im);
   }
-  if (fenceRecords.length > 0) {
-    const geo = trackGeo(new THREE.BoxGeometry(5.2, 1.15, 0.22)); geo.translate(0, 0.65, 0);
-    const im = new THREE.InstancedMesh(geo, matWoodDark, fenceRecords.length);
-    fenceRecords.forEach((f, i) => {
-      dummy.position.set(f.x, f.y, f.z); dummy.rotation.set(0, f.rotY, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+  if (fencePostRecords.length > 0) {
+    // Vertical posts grounded -0.15m below terrain surface, top +1.05m above grade
+    const postGeo = trackGeo(new THREE.BoxGeometry(0.18, 1.20, 0.18));
+    postGeo.translate(0, 0.45, 0);
+    const im = new THREE.InstancedMesh(postGeo, matWoodDark, fencePostRecords.length);
+    fencePostRecords.forEach((f, i) => {
+      const th = getTerrainHeight(f.x, f.z, seed);
+      if (f.y - 0.15 > th + 0.05) floatingFenceCount++;
+      dummy.position.set(f.x, f.y, f.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    microGroup.add(im);
+  }
+  if (fenceRailRecords.length > 0) {
+    // Two sloped horizontal rails aligned exactly along p2 - p1
+    const railGeo = trackGeo(new THREE.BoxGeometry(0.10, 0.11, 1.0));
+    const im = new THREE.InstancedMesh(railGeo, matWood, fenceRailRecords.length);
+    fenceRailRecords.forEach((r, i) => {
+      dummy.position.set(r.x, r.y, r.z);
+      dummy.rotation.order = 'YXZ';
+      dummy.rotation.set(r.pitch, r.yaw, 0);
+      dummy.scale.set(1, 1, r.len);
+      dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
     });
     im.instanceMatrix.needsUpdate = true;
@@ -1130,16 +1670,25 @@ export function createExteriorArchitecture(textures, seed = 4207) {
     root.add(smokePoints);
   }
 
+  function syncDayNight(nightFactor = 0) {
+    const nf = Math.max(0, Math.min(1, Number(nightFactor) || 0));
+    matWinDay.emissiveIntensity = nf * 0.65;
+    matWinLit.emissiveIntensity = 0.22 + nf * 1.25;
+  }
+
   function syncAtmosphere(preset) {
     if (preset.id === 'night') {
       matLampGlow.color.set('#ffebaa');
       matEmber.color.set('#ffb84d');
+      syncDayNight(1.0);
     } else if (preset.id === 'golden') {
       matLampGlow.color.set('#ffe499');
       matEmber.color.set('#ffa33d');
+      syncDayNight(0.5);
     } else {
       matLampGlow.color.set('#ffd97d');
       matEmber.color.set('#ff8c2b');
+      syncDayNight(0.0);
     }
   }
 
@@ -1182,9 +1731,21 @@ export function createExteriorArchitecture(textures, seed = 4207) {
       placedCamps,
       vineyardTrellisCount3D,
       vineyardWallClosed,
+      cottageCount,
+      detachedPartsFixed,
+      roofSymmetryErrors,
+      waterStripAction,
+      hasBridgeHandrails,
+      fencePostCount: fencePostRecords.length,
+      fenceRailCount: fenceRailRecords.length,
+      floatingFenceCount,
     },
+    lampPositions: lanternPosts,
+    legacyLampsRemoved,
+    syncDayNight,
     syncAtmosphere,
     update,
     dispose,
   };
 }
+

@@ -1672,9 +1672,11 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
       bRoof.receiveShadow = true;
       bRoof.userData.bucket = 'macro';
       grp.add(bRoof);
-      // Curved timber arch knee-braces high beneath bridge deck
-      addCorbel(0.85, 0.72, 0.22, { x: bridgeCx - 1.15, y: bridgeY - 0.12, z: 0.2, rotY: Math.PI * 0.5, mat: woodMat });
-      addCorbel(0.85, 0.72, 0.22, { x: bridgeCx + 1.15, y: bridgeY - 0.12, z: 0.2, rotY: -Math.PI * 0.5, mat: woodMat });
+      // Curved timber arch knee-braces anchored flush into left & right wing walls beneath bridge deck
+      const bridgeLeftAnchorX = -4.4 + left.topW * 0.5 - 0.02;
+      const bridgeRightAnchorX = 4.8 - right.topW * 0.5 + 0.02;
+      addCorbel(1.05, 0.72, 0.22, { x: bridgeLeftAnchorX, y: bridgeY - 0.12, z: 0.2, rotY: Math.PI * 0.5, mat: woodMat });
+      addCorbel(1.05, 0.72, 0.22, { x: bridgeRightAnchorX, y: bridgeY - 0.12, z: 0.2, rotY: -Math.PI * 0.5, mat: woodMat });
       overhangBoxes.push({
         minX: bridgeCx - 2.2,
         maxX: bridgeCx + 2.2,
@@ -2246,6 +2248,7 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
           im.frustumCulled = false;
           im.userData._skipBatch = true;
           im.userData.bucket = entry.bucket;
+          im.userData.archId = archId;
 
           for (let i = 0; i < transforms.length; i++) {
             const matEl = transforms[i].matrix.elements;
@@ -2474,10 +2477,30 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
 
   function runMegaCompoundAudit({ drawCallsSceneMain = 0, fps = 0 } = {}) {
     let yellowStickersFound = 0;
-    const scanYellow = (root) => {
+    const archYellowMap = Object.create(null);
+    const archVertexAoMap = Object.create(null);
+    const archMacroSeen = Object.create(null);
+
+    const resolveArchId = (obj) => {
+      let cur = obj;
+      while (cur) {
+        if (cur.userData?.archId) return cur.userData.archId;
+        if (KIT_ARCHETYPES.includes(cur.name)) return cur.name;
+        cur = cur.parent;
+      }
+      return null;
+    };
+
+    const scanRoot = (root) => {
       if (!root) return;
       root.traverse((obj) => {
         if (!obj.isMesh || !obj.material) return;
+        const archId = resolveArchId(obj);
+        if (archId && obj.userData?.bucket !== 'detail') {
+          const hasColor = Boolean(obj.geometry?.attributes?.color);
+          archMacroSeen[archId] = true;
+          archVertexAoMap[archId] = Boolean(archVertexAoMap[archId] || hasColor);
+        }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           const hex = m?.color?.getHexString?.() || '';
@@ -2485,12 +2508,13 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
           const eInt = Number(m?.emissiveIntensity || 0);
           if ((hex === 'ffde4d' || hex === 'e8a84a') || ((eHex === 'e8a84a' || eHex === 'ffde4d') && eInt > 0.12)) {
             yellowStickersFound++;
+            if (archId) archYellowMap[archId] = (archYellowMap[archId] || 0) + 1;
           }
         }
       });
     };
-    scanYellow(rootGroup);
-    scanYellow(cityInstancedRoot);
+    scanRoot(cityInstancedRoot);
+    scanRoot(rootGroup);
 
     const archetypes = KIT_ARCHETYPES.map((id) => {
       const spec = MEGA_COMPOUND_SPECS[id];
@@ -2502,8 +2526,8 @@ export function createKitShowroomSystem({ seed = 4207, renderer = null, scene = 
         hasCrossGableOrBridge: spec.hasCrossGableOrBridge,
         trisPerInstance: cityMetrics.archTrisMap?.[id] || 0,
         instanceCount: cityMetrics.archCounts?.[id] || 0,
-        vertexAoApplied: true,
-        yellowStickersFound: 0,
+        vertexAoApplied: Boolean(archMacroSeen[id] && archVertexAoMap[id]),
+        yellowStickersFound: archYellowMap[id] || 0,
       };
     });
 

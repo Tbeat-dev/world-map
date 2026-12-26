@@ -853,7 +853,7 @@ export function computeLayoutAntiGridMetrics(list = BUILDINGS_LOCAL) {
     heightSum += h;
     if (h > maxHouseH) maxHouseH = h;
     const ratio = h / OUTER_WALL_GATE_HEIGHT;
-    if (a.archId === 'mod_cottage') {
+    if (a.archId === 'townhouse_row_stepped') {
       cottageRatioSum += ratio;
       cottageCount++;
     } else {

@@ -374,7 +374,10 @@ function createBannerMaterial(bannerTex) {
  * - Windrise camp & statue, 15-house Springvale, Dawn Winery (18 grapevine rows), Crossroads Watchpost (7 cottages + toll gate)
  * - Zero PointLights, InstancedMesh batching, per-zone micro-prop LOD (< 260m).
  */
-export function createArchitectureSystem(textures, seed = 4207) {
+export function createArchitectureSystem(textures, seed = 4207, options = {}) {
+  const deferLanterns = Boolean(options?.deferLanterns);
+  const parapetPierLamps = [];
+  let legacyArchLampsRemoved = 0;
   const root = new THREE.Group();
   root.name = 'architecture_world';
 
@@ -1451,6 +1454,7 @@ export function createArchitectureSystem(textures, seed = 4207) {
   cityRoot.add(cityGround.group);
 
   const cityInterior = createCityInterior(textures, {
+    deferLanterns,
     groundLampCandidates: cityGround.lampCurbCandidates,
     stairLampPositions: cityGround.stairLampPositions,
     groundAORecords: cityGround.aoRectRecords,
@@ -1959,12 +1963,17 @@ export function createArchitectureSystem(textures, seed = 4207) {
       cap.position.set(p.x, cathY + 2.45, p.z);
       cityRoot.add(cap);
       if (i % 4 === 0 || i === segs) {
-        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 1.5, 0.28)), matStoneDark);
-        post.position.set(p.x, cathY + 3.3, p.z);
-        cityRoot.add(post);
-        const lamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.78, 0.66)), matLanternGlow);
-        lamp.position.set(p.x, cathY + 4.2, p.z);
-        cityRoot.add(lamp);
+        if (deferLanterns) {
+          parapetPierLamps.push({ x: p.x, y: cathY + 2.60, z: p.z, mount: 'pier' });
+          legacyArchLampsRemoved++;
+        } else {
+          const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 1.5, 0.28)), matStoneDark);
+          post.position.set(p.x, cathY + 3.3, p.z);
+          cityRoot.add(post);
+          const lamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.78, 0.66)), matLanternGlow);
+          lamp.position.set(p.x, cathY + 4.2, p.z);
+          cityRoot.add(lamp);
+        }
       }
     }
     // Side balustrades connecting seamlessly from promontory front corners to curved parapet
@@ -1981,9 +1990,14 @@ export function createArchitectureSystem(textures, seed = 4207) {
         const sp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 2.35, 1.85)), matStoneDark);
         sp.position.set(side * (promHalfW - 1.2), cathY + 1.18, pz);
         cityRoot.add(sp);
-        const lp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.72, 0.62)), matLanternGlow);
-        lp.position.set(side * (promHalfW - 1.2), cathY + 2.75, pz);
-        cityRoot.add(lp);
+        if (deferLanterns) {
+          parapetPierLamps.push({ x: side * (promHalfW - 1.2), y: cathY + 2.36, z: pz, mount: 'pier' });
+          legacyArchLampsRemoved++;
+        } else {
+          const lp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.72, 0.62)), matLanternGlow);
+          lp.position.set(side * (promHalfW - 1.2), cathY + 2.75, pz);
+          cityRoot.add(lp);
+        }
       }
     }
 
@@ -2353,17 +2367,23 @@ export function createArchitectureSystem(textures, seed = 4207) {
   const bushMat = trackMat(new THREE.MeshLambertMaterial({ color: 0x5ea34b }));
   const pumpkinGeo = trackGeo(new THREE.DodecahedronGeometry(0.68, 0));
 
+  const zoneLampPositions = [];
   for (const z of microZones) {
     if (z.lamps.length > 0) {
-      const pIM = new THREE.InstancedMesh(postGeo, matLanternPost, z.lamps.length);
-      const hIM = new THREE.InstancedMesh(headGeo, matLampGlow, z.lamps.length);
-      for (let i = 0; i < z.lamps.length; i++) {
-        const l = z.lamps[i];
-        dummy.position.set(l.x, l.y, l.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-        pIM.setMatrixAt(i, dummy.matrix); hIM.setMatrixAt(i, dummy.matrix);
+      for (let i = 0; i < z.lamps.length; i++) zoneLampPositions.push(z.lamps[i]);
+      if (deferLanterns) {
+        legacyArchLampsRemoved += z.lamps.length;
+      } else {
+        const pIM = new THREE.InstancedMesh(postGeo, matLanternPost, z.lamps.length);
+        const hIM = new THREE.InstancedMesh(headGeo, matLampGlow, z.lamps.length);
+        for (let i = 0; i < z.lamps.length; i++) {
+          const l = z.lamps[i];
+          dummy.position.set(l.x, l.y, l.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          pIM.setMatrixAt(i, dummy.matrix); hIM.setMatrixAt(i, dummy.matrix);
+        }
+        pIM.instanceMatrix.needsUpdate = true; hIM.instanceMatrix.needsUpdate = true;
+        z.group.add(pIM, hIM);
       }
-      pIM.instanceMatrix.needsUpdate = true; hIM.instanceMatrix.needsUpdate = true;
-      z.group.add(pIM, hIM);
     }
     if (z.barrels.length > 0) {
       const im = new THREE.InstancedMesh(barrelGeo, matBarrel, z.barrels.length);
@@ -2631,6 +2651,12 @@ export function createArchitectureSystem(textures, seed = 4207) {
     silhouetteGroup,
     cityGround,
     cityInterior,
+    lampPositions: [
+      ...(cityInterior.lampPositions || []),
+      ...zoneLampPositions,
+      ...parapetPierLamps,
+    ],
+    legacyLampsRemoved: legacyArchLampsRemoved + (cityInterior.legacyLampsRemoved || 0),
     syncAtmosphere,
     update,
     dispose,

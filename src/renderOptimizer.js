@@ -318,8 +318,21 @@ export function createRenderOptimizer(renderer, scene, camera, initialOptions = 
   let lastDrawCallsBeforeCull = 0;
   let lastTrianglesActive = 0;
   let registeredOnce = false;
+  let scaleLocked = false;
+  let lastSyncNear = -1;
+  let lastSyncMid = -1;
+  let lastSyncFar = -1;
+  const lastSyncFocus = new THREE.Vector3(99999, 0, 99999);
 
-  function syncSharedUniforms() {
+  function syncSharedUniforms(force = false) {
+    const focusMovedSq = lastSyncFocus.distanceToSquared(sharedUniforms.uFocusCenter.value);
+    const radiiChanged = lastSyncNear !== state.nearRadius || lastSyncMid !== state.midRadius || lastSyncFar !== state.farCullRadius;
+    if (!force && !radiiChanged && focusMovedSq < 0.04) return;
+    lastSyncFocus.copy(sharedUniforms.uFocusCenter.value);
+    lastSyncNear = state.nearRadius;
+    lastSyncMid = state.midRadius;
+    lastSyncFar = state.farCullRadius;
+
     sharedUniforms.uNearCullDist.value = state.nearRadius;
     sharedUniforms.uMidCullDist.value = state.midRadius;
     sharedUniforms.uFarCullDist.value = state.farCullRadius;
@@ -520,12 +533,13 @@ export function createRenderOptimizer(renderer, scene, camera, initialOptions = 
 
   function updateAdaptiveScale(fpsNow, elapsedTime, baseWidth, baseHeight) {
     state.emaFps = state.emaFps * (29 / 30) + Math.min(120, Math.max(1, fpsNow)) * (1 / 30);
-    if (elapsedTime - lastScaleAdjustTime < 1.2) return;
+    // Lock render-target allocations during gameplay movement to prevent GPU realloc stalls
+    if (scaleLocked || elapsedTime - lastScaleAdjustTime < 4.0) return;
 
     let targetScale = state.internalScale;
-    if (state.emaFps < 44 && targetScale > 0.72) {
-      targetScale = targetScale > 0.86 ? 0.85 : 0.72;
-    } else if (state.emaFps > 56 && targetScale < 1.0) {
+    if (state.emaFps < 38 && targetScale > 0.75) {
+      targetScale = targetScale > 0.88 ? 0.85 : 0.75;
+    } else if (state.emaFps > 57 && targetScale < 1.0) {
       targetScale = targetScale < 0.84 ? 0.85 : 1.0;
     }
 
@@ -738,6 +752,10 @@ export function createRenderOptimizer(renderer, scene, camera, initialOptions = 
     compositeMat.dispose();
   }
 
+  function setScaleLocked(locked) {
+    scaleLocked = Boolean(locked);
+  }
+
   function setBloomParams(threshold, strength) {
     if (threshold !== undefined) state.bloomThreshold = Math.max(0.55, Math.min(1.6, Number(threshold)));
     if (strength !== undefined) state.bloomStrength = Math.max(0.0, Math.min(0.30, Number(strength)));
@@ -752,6 +770,7 @@ export function createRenderOptimizer(renderer, scene, camera, initialOptions = 
     setMapOpen,
     setBlurPreset,
     setBloomParams,
+    setScaleLocked,
     registerDetailGroup,
     clearDetailGroups,
     renderFrame,

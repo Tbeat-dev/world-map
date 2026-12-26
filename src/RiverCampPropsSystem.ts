@@ -103,6 +103,8 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
 
 export interface RiverCampSystem {
   group: THREE.Group;
+  lampPositions: Array<{ x: number; y: number; z: number; ry?: number; scale?: number }>;
+  legacyLampsRemoved: number;
   setQualityPreset: (presetId: QualityPresetId) => void;
   syncDayNight: (state: { emissiveBoost?: number; sunDir?: THREE.Vector3; fogColor?: THREE.Color; fogDensity?: number }) => void;
   update: (elapsedTime: number, windStrength: number, cameraPos: THREE.Vector3) => void;
@@ -1198,7 +1200,8 @@ function generateEcosystemData(seed: number) {
 
 export function createRiverCampPropsSystem(
   seed = 4207,
-  initialPreset: QualityPresetId = 'high'
+  initialPreset: QualityPresetId = 'high',
+  deferLanterns = false
 ): RiverCampSystem {
   const group = new THREE.Group();
   group.name = 'river_camp_ecosystem';
@@ -1314,7 +1317,14 @@ export function createRiverCampPropsSystem(
   lampGlassIM.instanceMatrix.needsUpdate = true;
   lampHaloIM.instanceMatrix.needsUpdate = true;
   lampGlowIM.instanceMatrix.needsUpdate = true;
-  group.add(lampPostIM, lampGlassIM, lampHaloIM, lampGlowIM);
+  if (deferLanterns) {
+    lampPostIM.visible = false;
+    lampGlassIM.visible = false;
+    lampHaloIM.visible = false;
+    lampGlowIM.visible = false;
+  } else {
+    group.add(lampPostIM, lampGlassIM, lampHaloIM, lampGlowIM);
+  }
 
   // -----------------------------------------------------------------------
   // 2. CAMPFIRES (base ring/logs IM + GPU 4-frame flame IM + GPU ember IM + 1 shared PointLight!)
@@ -1886,6 +1896,8 @@ export function createRiverCampPropsSystem(
 
   return {
     group,
+    lampPositions: data.lampposts.map((p) => ({ x: p.x, y: p.y, z: p.z, ry: p.rot, scale: p.scale })),
+    legacyLampsRemoved: deferLanterns ? data.lampposts.length : 0,
     setQualityPreset,
     syncDayNight,
     update,

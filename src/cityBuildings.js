@@ -574,7 +574,7 @@ export function createCityBuildingLibrary(textures) {
 
     // Door leaf recessed inside twin-post frame (+0.02m off plaster wall)
     const doorGeo = trackGeo(makeBoxGeo(w, h, 0.08, w, h));
-    const door = markDetail(new THREE.Mesh(doorGeo, lit ? matLampGlow : matWoodDoor), 'door_leaf_detail');
+    const door = markDetail(new THREE.Mesh(doorGeo, matWoodDoor), 'door_leaf_detail');
     door.position.set(0, 0.22 + h * 0.5, 0.04);
     dg.add(door);
 

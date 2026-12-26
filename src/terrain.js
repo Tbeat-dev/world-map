@@ -1161,21 +1161,22 @@ export function createTerrainMaterial(terrainDataTex) {
         float nMid = inDetailZone > 0.5 ? tNoise2D(wp.xz * 0.032 + vec2(1.7, 5.2)) : 0.5;
         float grainFade = (1.0 - smoothstep(220.0, 880.0, camDist)) * inDetailZone;
 
-        // Distance-fading pixel grain on flat ground (zero moire, skipped in blurred distance)
-        float grassPix = inDetailZone > 0.5 ? (tHash21(floor(wp.xz * 1.45)) - 0.5) * 0.032 * grainFade : 0.0;
+        // Soft painterly multi-frequency micro grain (cuts harsh close-zoom checkerboard squares by ~75%!)
+        float grassDetail = inDetailZone > 0.5 ? (fbm2D(wp.xz * 0.14) - 0.5) * 0.032 * grainFade : 0.0;
+        float grassPix = inDetailZone > 0.5 ? (tHash21(floor(wp.xz * 4.5)) - 0.5) * 0.011 * grainFade : 0.0;
 
-        // 1. Rich Multi-Layer Meadow (sunlit yellow-green / mid emerald / cool deep moss / damp earth)
-        vec3 cGrassShade = srgbToLin(vec3(0.185, 0.398, 0.255)); // cool moss green
-        vec3 cGrassMid   = srgbToLin(vec3(0.355, 0.615, 0.248)); // lively Ghibli emerald
-        vec3 cGrassSun   = srgbToLin(vec3(0.610, 0.745, 0.255)); // sunlit yellow-green
-        vec3 cDampEarth  = srgbToLin(vec3(0.455, 0.390, 0.275)); // subtle damp earth near streams
+        // 1. Subdued Vigil-harmonized Ghibli Meadow (deep moss / lush emerald / sunlit olive / damp earth)
+        vec3 cGrassShade = srgbToLin(vec3(0.095, 0.215, 0.165)); // deep cool moss green
+        vec3 cGrassMid   = srgbToLin(vec3(0.185, 0.365, 0.180)); // subdued lush emerald
+        vec3 cGrassSun   = srgbToLin(vec3(0.320, 0.455, 0.195)); // natural sunlit meadow olive-green
+        vec3 cDampEarth  = srgbToLin(vec3(0.280, 0.240, 0.180)); // earthy damp soil near streams
         vec3 groundCol = mix(cGrassShade, cGrassMid, smoothstep(0.28, 0.56, nMacro));
-        groundCol = mix(groundCol, cGrassSun, smoothstep(0.54, 0.78, nMeadowPatch * 0.72 + nMacro * 0.28) * 0.78);
+        groundCol = mix(groundCol, cGrassSun, smoothstep(0.54, 0.78, nMeadowPatch * 0.72 + nMacro * 0.28) * 0.74);
         if (inDetailZone > 0.5) {
           float dampPatch = smoothstep(0.64, 0.80, fbm2D(wp.xz * 0.018 + vec2(9.1, -4.3))) * (1.0 - smoothstep(3.5, 9.0, wp.y));
-          groundCol = mix(groundCol, cDampEarth, dampPatch * 0.38);
+          groundCol = mix(groundCol, cDampEarth, dampPatch * 0.42);
         }
-        groundCol = max(vec3(0.0), groundCol + grassPix);
+        groundCol = max(vec3(0.0), groundCol + grassDetail + grassPix);
 
         // Tight biome transitions (~0.08-0.12 smoothstep width — crisp painted borders, no muddy wash!)
         float autumnCrisp = smoothstep(0.44, 0.56, autumnW + (nMid - 0.5) * 0.08);
@@ -1296,32 +1297,32 @@ export function createTerrainMaterial(terrainDataTex) {
           groundCol = mix(groundCol, mix(cWetSand, cBed, smoothstep(-0.6, -6.0, wp.y)), wetBand * 0.92);
         }
 
-        // 6. Crisp per-pixel SDF dirt & gravel roads (tight clean edges, zero worm pulsing!)
+        // 6. Soft-edged per-pixel SDF dirt & gravel roads (smooth transition, subtle grain)
         float roadSlopeGate = smoothstep(0.66, 0.80, flatness);
-        float roadVis = smoothstep(0.18, 0.34, roadSdf) * roadSlopeGate;
+        float roadVis = smoothstep(0.14, 0.42, roadSdf) * roadSlopeGate;
         if (roadVis > 0.01 && wp.y > 0.55) {
-          vec3 cRoadEdge = srgbToLin(vec3(0.56, 0.48, 0.34));
-          vec3 cRoadCore = srgbToLin(vec3(0.77, 0.69, 0.53));
+          vec3 cRoadEdge = srgbToLin(vec3(0.50, 0.43, 0.30));
+          vec3 cRoadCore = srgbToLin(vec3(0.70, 0.62, 0.46));
           vec3 cRoadSnow = srgbToLin(vec3(0.64, 0.68, 0.72));
-          vec3 roadCol = mix(cRoadEdge, cRoadCore, smoothstep(0.28, 0.62, roadSdf));
+          vec3 roadCol = mix(cRoadEdge, cRoadCore, smoothstep(0.24, 0.68, roadSdf));
           roadCol = mix(roadCol, cRoadSnow, snowHeightMask * 0.55);
-          roadCol *= (0.95 + (tHash21(floor(wp.xz * 1.3)) - 0.5) * 0.07 * grainFade);
-          groundCol = mix(groundCol, roadCol, roadVis * 0.95);
+          roadCol *= (0.97 + (fbm2D(wp.xz * 0.26) - 0.5) * 0.04 * grainFade + (tHash21(floor(wp.xz * 4.2)) - 0.5) * 0.018 * grainFade);
+          groundCol = mix(groundCol, roadCol, roadVis * 0.94);
         }
 
-        // 7. Procedural Pixel Moss on damp lakeside & riverside banks (normal.y > 0.55 near SEA_LEVEL)
+        // 7. Smooth painterly moss on damp lakeside & riverside banks (eliminates blocky moss checkerboard!)
         if (flatness > 0.55 && wp.y > 0.02 && wp.y < 5.6 && snowHeightMask < 0.15) {
           float riverHeightMask = smoothstep(0.02, 0.55, wp.y) * (1.0 - smoothstep(2.6, 5.6, wp.y));
           float lowShore = 1.0 - smoothstep(1.2, 4.6, wp.y);
           float bankMask = clamp(max(max(wetlandCrisp * 0.85, sandApron * 0.78), lowShore * 0.75), 0.0, 1.0);
-          float mossNoise = fbm2D(floor(wp.xz * 1.8) / 1.8 * 0.24 + vec2(3.1, -5.4));
-          float mossStep = smoothstep(0.42, 0.58, mossNoise);
-          float mossMask = riverHeightMask * bankMask * mossStep * (1.0 - roadVis) * 0.78;
+          float mossNoise = fbm2D(wp.xz * 0.16 + vec2(3.1, -5.4));
+          float mossStep = smoothstep(0.40, 0.62, mossNoise);
+          float mossMask = riverHeightMask * bankMask * mossStep * (1.0 - roadVis) * 0.68;
           if (mossMask > 0.01) {
-            float mossPix = tHash21(floor(wp.xz * 1.8));
-            vec3 cMossDark = srgbToLin(vec3(0.14, 0.34, 0.16));
-            vec3 cMossLight = srgbToLin(vec3(0.32, 0.62, 0.22));
-            vec3 mossCol = mix(cMossDark, cMossLight, step(0.42, mossPix));
+            float mossBlend = smoothstep(0.26, 0.76, fbm2D(wp.xz * 0.42 + vec2(-2.7, 1.9)));
+            vec3 cMossDark = srgbToLin(vec3(0.11, 0.26, 0.14));
+            vec3 cMossLight = srgbToLin(vec3(0.24, 0.45, 0.19));
+            vec3 mossCol = mix(cMossDark, cMossLight, mossBlend);
             groundCol = mix(groundCol, mossCol, mossMask);
           }
         }

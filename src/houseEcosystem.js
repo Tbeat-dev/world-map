@@ -33,11 +33,11 @@ const KHO_GLTF_DIR_MARKER = 'Medieval Village MegaKit';
 
 // Raw (pre-scale) archetype geometry dimensions matching kitHouseBuilder.js (cell = 2.0m)
 const ARCH_SPECS = {
-  estate_skybridge: { footW: 16.4, footD: 11.2, wallHalfW: 7.2, wallHalfD: 4.5, doorX: 0.0, wallH: 6.2, hasStairs: false },
-  guild_l_wing: { footW: 12.6, footD: 10.8, wallHalfW: 3.1, wallHalfD: 3.4, doorX: 1.0, wallH: 6.2, hasStairs: true, stairX: 1.0, deckZ: 4.9 },
+  estate_skybridge: { footW: 16.4, footD: 11.2, wallHalfW: 7.4, wallHalfD: 3.8, doorX: -4.4, wallH: 6.2, hasStairs: false },
+  guild_l_wing: { footW: 12.6, footD: 10.8, wallHalfW: 3.45, wallHalfD: 3.5, doorX: 1.0, wallH: 6.2, hasStairs: true, stairX: 1.0, deckZ: 4.9 },
   inn_u_court: { footW: 14.2, footD: 11.6, wallHalfW: 6.2, wallHalfD: 4.8, doorX: 0.0, wallH: 5.8, hasStairs: false },
-  keep_watchtower: { footW: 12.2, footD: 9.8, wallHalfW: 5.2, wallHalfD: 4.2, doorX: 1.2, wallH: 9.5, hasStairs: false },
-  townhouse_row_stepped: { footW: 14.6, footD: 9.2, wallHalfW: 6.6, wallHalfD: 3.8, doorX: 0.0, wallH: 6.0, hasStairs: false },
+  keep_watchtower: { footW: 12.2, footD: 9.8, wallHalfW: 5.4, wallHalfD: 4.0, doorX: 2.8, wallH: 9.5, hasStairs: false },
+  townhouse_row_stepped: { footW: 14.6, footD: 9.2, wallHalfW: 6.6, wallHalfD: 3.8, doorX: -0.2, wallH: 6.0, hasStairs: false },
   // Legacy aliases kept strictly for compatibility
   mod_cottage: { footW: 5.0, footD: 7.0, wallHalfW: 2.0, wallHalfD: 3.0, doorX: -1.0, wallH: 3.0, hasStairs: false },
   mod_jetty: { footW: 7.2, footD: 9.6, wallHalfW: 3.0, wallHalfD: 4.0, doorX: 0.0, wallH: 3.1, hasStairs: false },
@@ -1050,7 +1050,7 @@ export function createHouseEcosystem(options = {}) {
             const shSpot = safePlace(cx * 1.08, cz + (cz > 0 ? 0.22 : -0.22), 0.48, 0.34);
             if (shSpot) {
               const sgy = sampleGroundY(shSpot.lx, shSpot.lz, h.tierY);
-              const shSc = (0.72 + rng() * 0.36) * (h.archId === 'mod_cottage' ? 1.06 : 0.96);
+              const shSc = (0.72 + rng() * 0.36) * (h.archId === 'townhouse_row_stepped' ? 1.06 : 0.96);
               pushInst(buckets.shrub, shSpot.lx, sgy - 0.03, shSpot.lz, 0, rng() * Math.PI * 2, 0, shSc, shSc * (0.85 + rng() * 0.25), shSc, pick(pal.shrub, rng));
             }
           }
@@ -1103,7 +1103,7 @@ export function createHouseEcosystem(options = {}) {
         }
 
         // 4. Wall-climbing vines & window-sill trailing ivy
-        const vineChance = h.archId === 'inn_u_court' || h.archId === 'mod_cottage' ? 0.58 : h.ivyFlag ? 0.65 : h.lotId === 'infill' ? 0.48 : 0.34;
+        const vineChance = h.archId === 'inn_u_court' || h.archId === 'townhouse_row_stepped' ? 0.58 : h.ivyFlag ? 0.65 : h.lotId === 'infill' ? 0.48 : 0.34;
         if (rng() < vineChance) {
           const wallOut = 0.055; // strict +0.04..0.06m offset outside plaster/stone (zero z-fighting!)
           // Side wall vine climbing from base plinth upward
@@ -1126,7 +1126,7 @@ export function createHouseEcosystem(options = {}) {
             pick(pal.vine, rng)
           );
           // Optional front trailing vine beneath window sill (away from doorway & stairs!)
-          const frontWinX = h.archId === 'mod_cottage' ? h.uScale * 1.0 : -h.uScale * 1.75;
+          const frontWinX = h.archId === 'townhouse_row_stepped' ? h.uScale * 1.4 : -h.uScale * 1.75;
           if (Math.abs(frontWinX - h.doorLocalX) > DOOR_CLEAR_HALF_W + 0.35 && !isInsideBalconyStairZone(h, frontWinX, h.wallHalfD + 0.2, 0.25)) {
             const fvc = localToCity(h, frontWinX, h.plasterHalfD + wallOut + 0.14 * h.uScale);
             const fgy = sampleGroundY(fvc.lx, fvc.lz, h.tierY);

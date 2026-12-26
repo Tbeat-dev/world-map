@@ -611,6 +611,8 @@ export function createCityPropsSystem({
   seed = 4207,
   renderer = null,
   kitSystem = null,
+  deferLanterns = false,
+  onLanternPositions = null,
 } = {}) {
   const group = new THREE.Group();
   group.name = 'city_props_instanced_system';
@@ -1034,27 +1036,34 @@ export function createCityPropsSystem({
           });
         }
 
-        // Exact scaled house footprints + updated right-side (+X) mod_balcony stair & doorway exclusions!
+        // Exact scaled house footprints + updated guild_l_wing L-stair & doorway exclusions!
         const activeHouses = Array.isArray(houseBoxes) ? houseBoxes : [];
         const balconyStairZones = [];
         const doorwayZones = [];
+        const ARCH_DOOR_X = {
+          estate_skybridge: -4.4,
+          guild_l_wing: 1.0,
+          inn_u_court: 0.0,
+          keep_watchtower: 2.8,
+          townhouse_row_stepped: -0.2,
+        };
         for (const hb of activeHouses) {
           const rot = hb.rot || 0;
           const cos = Math.cos(rot);
           const sin = Math.sin(rot);
           const s = hb.totalScale || hb.scale || 1.0;
-          const doorX = hb.archId === 'mod_cottage' || hb.archId === 'mod_balcony' ? -1.0 * s : 0;
+          const doorX = (ARCH_DOOR_X[hb.archId] ?? 0) * s;
           const halfD = hb.d * 0.5;
           const localToCity = (hx, hz) => ({
             lx: hb.lx + hx * cos + hz * sin,
             lz: hb.lz - hx * sin + hz * cos,
           });
           const dc = localToCity(doorX, halfD + 1.4);
-          doorwayZones.push({ lx: dc.lx, lz: dc.lz, w: 2.3, d: 3.1, rot });
-          if (hb.archId === 'mod_balcony') {
-            // New right-side (+X) anchored solid stone balconyStairGroup!
-            const sc = localToCity((4.0 + 2.15) * s, 4.0 * s);
-            balconyStairZones.push({ lx: sc.lx, lz: sc.lz, w: 4.8 * s, d: 2.5 * s, rot });
+          doorwayZones.push({ lx: dc.lx, lz: dc.lz, w: 2.4, d: 3.1, rot });
+          if (hb.archId === 'guild_l_wing') {
+            // Solid monolithic L-shaped stone stair footprint (hx: -0.03..4.41, hz: 2.94..5.50 pre-scale)
+            const sc = localToCity(2.19 * s, 4.22 * s);
+            balconyStairZones.push({ lx: sc.lx, lz: sc.lz, w: 4.8 * s, d: 2.8 * s, rot });
           }
         }
 
@@ -1359,7 +1368,7 @@ export function createCityPropsSystem({
         for (let i = 0; i < activeHouses.length; i++) {
           if (buckets.wagons.length + buckets.handCarts.length >= 22) break;
           const hb = activeHouses[i];
-          if (hb.archId !== 'mod_workshop') continue;
+          if (hb.archId !== 'keep_watchtower' && hb.archId !== 'guild_l_wing') continue;
           const rot = hb.rot || 0;
           const fx = Math.sin(rot);
           const fz = Math.cos(rot);
@@ -1475,7 +1484,7 @@ export function createCityPropsSystem({
             }
           }
 
-          if ((hb.archId === 'mod_workshop' || hb.type === 'D') && buckets.signposts.length < 14) {
+          if ((hb.archId === 'keep_watchtower' || hb.archId === 'inn_u_court' || hb.type === 'D') && buckets.signposts.length < 14) {
             const sgx = hb.lx + fx * (hb.d * 0.5 + 2.0) + rx * side * (hb.w * 0.35);
             const sgz = hb.lz + fz * (hb.d * 0.5 + 2.0) + rz * side * (hb.w * 0.35);
             if (isSpotClear(sgx, sgz, 0.55, { roadPad: 0.3 })) {
@@ -1737,8 +1746,14 @@ export function createCityPropsSystem({
         addFallback('fallback_barrack_tent', matLargeProc, buckets.tents);
         addFallback('proc_banner_pole', matLargeProc, buckets.banners.map((b) => ({ x: b.x, y: b.y, z: b.z, ry: b.ry, scale: b.scale })));
         addFallback('proc_banner_cloth', matBannerCloth, buckets.banners, { noMinY: true });
-        addFallback('proc_street_lantern_post', matLargeProc, buckets.lanterns);
-        addFallback('proc_street_lantern_glass', matLanternGlass, buckets.lanterns, { noMinY: true });
+        if (deferLanterns) {
+          if (typeof onLanternPositions === 'function' && buckets.lanterns.length > 0) {
+            onLanternPositions(buckets.lanterns);
+          }
+        } else {
+          addFallback('proc_street_lantern_post', matLargeProc, buckets.lanterns);
+          addFallback('proc_street_lantern_glass', matLanternGlass, buckets.lanterns, { noMinY: true });
+        }
         addFallback('proc_signpost', matSmallProc, buckets.signposts);
 
         // Automated house overlap verification (`insideHouseOverlapCount === 0`!)

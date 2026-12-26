@@ -20,6 +20,7 @@ import {
   Skull,
   Anchor,
   Sun,
+  User,
 } from 'lucide-react';
 import { createValleyWorld } from './world.js';
 import { SETTLEMENT_LANDMARKS } from './settlements.js';
@@ -59,6 +60,7 @@ interface ValleyController {
   setOptimizerParams: (partial: { nearRadius?: number; midRadius?: number; farCullRadius?: number; blurStrength?: number; blurPresetId?: BlurPresetId }) => void;
   setWorldMapOpen: (open: boolean) => void;
   setFlyMode: (enabled: boolean) => void;
+  setPlayMode: (enabled: boolean) => boolean;
   setTimeOfDay: (preset: TimeOfDay) => void;
   setDayHour: (hour: number) => void;
   setSkyAutoCycle: (enabled: boolean) => void;
@@ -138,6 +140,7 @@ export default function App() {
   const [travelTab, setTravelTab] = useState<TravelTab>('settlements');
   const [minimapZoom, setMinimapZoom] = useState<number>(WORLD_SIZE);
   const [flyMode, setFlyMode] = useState(false);
+  const [playMode, setPlayMode] = useState(false);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('morning');
   const [dayHour, setDayHour] = useState(7.3);
   const [skyAutoCycle, setSkyAutoCycle] = useState(false);
@@ -197,6 +200,9 @@ export default function App() {
       },
       onFlyChange: (flying: boolean) => {
         setFlyMode(flying);
+      },
+      onPlayModeChange: (playing: boolean) => {
+        setPlayMode(playing);
       },
       onContextLost: (lost: boolean) => {
         setContextLost(lost);
@@ -266,6 +272,10 @@ export default function App() {
 
   const handleFlyToggle = () => {
     worldRef.current?.setFlyMode(!flyMode);
+  };
+
+  const handlePlayToggle = () => {
+    worldRef.current?.setPlayMode(!playMode);
   };
 
   const handleTimeChange = (next: TimeOfDay) => {
@@ -404,6 +414,7 @@ export default function App() {
       data-biome={stats.biomeId}
       data-retro={retroPixel ? '1' : '0'}
       data-fly={flyMode ? '1' : '0'}
+      data-play={playMode ? '1' : '0'}
       data-quality={qualityPreset}
     >
       {/* Dedicated isolated WebGL canvas host */}
@@ -1107,6 +1118,22 @@ export default function App() {
 
         <button
           type="button"
+          onClick={handlePlayToggle}
+          aria-pressed={playMode}
+          data-testid="play-mode-btn"
+          title="Chơi thử góc nhìn thứ 3 với nhân vật (phím P)"
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+            playMode
+              ? 'bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)]'
+              : 'bg-[var(--panel-bg-soft)] text-[var(--text-main)] border-[var(--panel-border)] hover:bg-[var(--active-tab)]'
+          }`}
+        >
+          <User className="w-3.5 h-3.5" />
+          <span>{playMode ? 'Đang chơi (P)' : 'P Chơi thử'}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={handleFlyToggle}
           aria-pressed={flyMode}
           data-testid="fly-mode-btn"
@@ -1122,9 +1149,11 @@ export default function App() {
         </button>
 
         <div className="pointer-events-none hidden lg:block px-2.5 py-1 rounded-md text-[11px] text-[var(--text-muted)] bg-[var(--panel-bg-soft)] border border-[var(--panel-border-subtle)]">
-          {flyMode
-            ? 'WASD bay · Space/E lên · Q/C xuống · Shift nhanh'
-            : 'WASD · Shift nhanh · M Bản đồ · Kéo chuột xoay'}
+          {playMode
+            ? 'WASD chạy · Space nhảy · Shift nhanh · Kéo chuột xoay'
+            : flyMode
+              ? 'WASD bay · Space/E lên · Q/C xuống · Shift nhanh'
+              : 'P Chơi thử · WASD · Shift nhanh · M Bản đồ'}
         </div>
       </div>
 

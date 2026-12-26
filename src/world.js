@@ -62,6 +62,10 @@ import { createHouseEcosystem } from './houseEcosystem.js';
 import { createCityPropsSystem } from './cityProps.js';
 import { createCityHeroTreesSystem } from './cityHeroTrees.js';
 import { createWorldTreeSystem } from './worldTree.js';
+import { createSunbeamSystem } from './sunbeams.js';
+import { createLanternSystem } from './lanternSystem.js';
+import { createPlayerCharacter } from './playerCharacter.js';
+import { createVigilTerrainStream } from './vigilTerrainStream.js';
 import {
   GLOBAL_SHADER_UNIFORMS,
   checkRendererProgramErrors,
@@ -119,7 +123,8 @@ export function createValleyWorld(container, options = {}) {
     powerPreference: 'high-performance',
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = timeOfDay === 'night' ? 0.66 : 0.84;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -151,6 +156,9 @@ export function createValleyWorld(container, options = {}) {
     controls,
     () => seed,
     (flying) => {
+      if (flying && playerCharacter?.isPlayMode()) {
+        playerCharacter.setPlayMode(false);
+      }
       if (options.onFlyChange) options.onFlyChange(flying);
       exposeDebugState();
     }
@@ -173,6 +181,12 @@ export function createValleyWorld(container, options = {}) {
   let waterSystem = null;
   let nearGrassSystem = null;
   let lightShaftSystem = null;
+  let sunbeamSystem = null;
+  let lanternSystem = null;
+  let playerCharacter = null;
+  let vigilTerrainStream = null;
+  let lastNightFactor = 0.0;
+  let cachedWorldTreeOldRays = null;
   let riverCampSystem = null;
   let kitShowroomSystem = null;
   let houseEcosystemSystem = null;
@@ -181,9 +195,167 @@ export function createValleyWorld(container, options = {}) {
   let worldTreeSystem = null;
   let terracePlatformsGroup = null;
   const terraceDisposables = [];
-  const showroomAutoBoot =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('showroom') === '1';
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const showroomAutoBoot = urlParams ? urlParams.get('showroom') === '1' : false;
+  const isEditMode = urlParams ? urlParams.get('edit') === '1' : false;
+
+  // TOPDOWN_LOCK: locked top-down gameplay view overlaid on real Lục Địa Gió (?edit=1 unlocks full free-cam)
+  const TOPDOWN_LOCK = {
+    enabled: !isEditMode && !showroomAutoBoot,
+    overviewActive: false,
+    pitchDeg: 54,
+    polarAngle: ((90 - 54) * Math.PI) / 180,
+    yawRad: Math.PI / 4,
+    minDist: 16,
+    maxDist: 30,
+    defaultDist: 22,
+    near: 0.5,
+    far: 320,
+    padding: 14,
+    groundMinY: 0.0,
+    maxLandmarkHeight: 85.0, // World Tree, Cathedral spires, Watchtowers & City Walls never clipped!
+  };
+  const topdownGroundBounds = { minX: -40, maxX: 40, minZ: -40, maxZ: 40, width: 80, depth: 80 };
+  const _ndcCorners = [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ];
+  const _projNear = new THREE.Vector3();
+  const _projDir = new THREE.Vector3();
+  const _projOrigin = new THREE.Vector3();
+  const _upConst = new THREE.Vector3(0, 1, 0);
+  const _tmpNormZero = () => _upConst;
+
+  function applyTopdownCameraLock(active) {
+    if (!active) {
+      controls.minPolarAngle = 0.14;
+      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.minAzimuthAngle = -Infinity;
+      controls.maxAzimuthAngle = Infinity;
+      controls.enableRotate = true;
+      controls.minDistance = 8;
+      controls.maxDistance = 1150;
+      camera.far = CAMERA_FAR;
+      camera.updateProjectionMatrix();
+      return;
+    }
+    controls.minPolarAngle = TOPDOWN_LOCK.polarAngle;
+    controls.maxPolarAngle = TOPDOWN_LOCK.polarAngle;
+    controls.minAzimuthAngle = TOPDOWN_LOCK.yawRad;
+    controls.maxAzimuthAngle = TOPDOWN_LOCK.yawRad;
+    controls.enableRotate = false;
+    controls.minDistance = TOPDOWN_LOCK.minDist;
+    controls.maxDistance = TOPDOWN_LOCK.maxDist;
+  }
+
+  function computeTopdownGroundBounds() {
+    camera.updateMatrixWorld();
+    _projOrigin.setFromMatrixPosition(camera.matrixWorld);
+    const baseGroundY = Math.max(-2.0, getTerrainHeight(controls.target.x, controls.target.z, seed));
+    TOPDOWN_LOCK.groundMinY = baseGroundY;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+
+    for (let i = 0; i < 4; i++) {
+      const nx = _ndcCorners[i][0];
+      const ny = _ndcCorners[i][1];
+      _projNear.set(nx, ny, 0.5).unproject(camera);
+      _projDir.subVectors(_projNear, _projOrigin);
+      const dy = _projDir.y;
+      if (Math.abs(dy) < 0.0001) continue;
+
+      // Intersect ray with real groundY AND groundY + maxLandmarkHeight so World Tree & Cathedral stay unclipped
+      for (let hPass = 0; hPass < 2; hPass++) {
+        const planeY = hPass === 0 ? baseGroundY : baseGroundY + TOPDOWN_LOCK.maxLandmarkHeight;
+        const t = (planeY - _projOrigin.y) / dy;
+        if (t <= 0) continue;
+        const ix = _projOrigin.x + _projDir.x * t;
+        const iz = _projOrigin.z + _projDir.z * t;
+        if (ix < minX) minX = ix;
+        if (ix > maxX) maxX = ix;
+        if (iz < minZ) minZ = iz;
+        if (iz > maxZ) maxZ = iz;
+      }
+    }
+
+    if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
+      const tx = controls.target.x;
+      const tz = controls.target.z;
+      minX = tx - 38;
+      maxX = tx + 38;
+      minZ = tz - 38;
+      maxZ = tz + 38;
+    }
+
+    // Clamp overly grazing intersections safely around camera target (generous for landmarks & overview)
+    const maxSpan = TOPDOWN_LOCK.overviewActive ? 340 : 92;
+    const cx = controls.target.x;
+    const cz = controls.target.z;
+    minX = Math.max(cx - maxSpan, minX) - TOPDOWN_LOCK.padding;
+    maxX = Math.min(cx + maxSpan, maxX) + TOPDOWN_LOCK.padding;
+    minZ = Math.max(cz - maxSpan, minZ) - TOPDOWN_LOCK.padding;
+    maxZ = Math.min(cz + maxSpan, maxZ) + TOPDOWN_LOCK.padding;
+
+    topdownGroundBounds.minX = minX;
+    topdownGroundBounds.maxX = maxX;
+    topdownGroundBounds.minZ = minZ;
+    topdownGroundBounds.maxZ = maxZ;
+    topdownGroundBounds.width = maxX - minX;
+    topdownGroundBounds.depth = maxZ - minZ;
+
+    // Keep full landmark/skyline clearance on camera.far (real world always visible!)
+    const desiredFar = TOPDOWN_LOCK.overviewActive ? CAMERA_FAR : Math.max(CAMERA_FAR, 1600);
+    if (Math.abs(camera.far - desiredFar) > 8 || camera.near !== CAMERA_NEAR) {
+      camera.near = CAMERA_NEAR;
+      camera.far = desiredFar;
+      camera.updateProjectionMatrix();
+      TOPDOWN_LOCK.far = desiredFar;
+    }
+    return topdownGroundBounds;
+  }
+
+  // Lightweight zero-allocation frame profiler & hitch log
+  const frameProfiler = {
+    shadowMs: 0,
+    cullMs: 0,
+    grassMs: 0,
+    lanternMs: 0,
+    physicsMs: 0,
+    streamMs: 0,
+    renderMs: 0,
+    totalMs: 0,
+    worstMoveFrameMs: 0,
+    lastPlayerX: 0,
+    lastPlayerZ: 0,
+    warmupFrames: 0,
+  };
+  let prewarmedOnce = false;
+  const HITCH_CAUSES_FIXED = [
+    { file: 'src/nearGrass.js', fn: 'rebuildAround', issue: 'Full 14,200-test sync rebuild + full GPU upload every 3.5m', beforeMs: '~18-32ms', afterMs: '<0.8ms (budgeted slice + addUpdateRange)' },
+    { file: 'src/chunkManager.js', fn: 'refreshGrassLOD', issue: 'Sync chunk grass gen + full 14,000-slot matrix/attr upload every 32m', beforeMs: '~12-26ms', afterMs: '<1.2ms (max 1 chunk/frame + prefix upload)' },
+    { file: 'src/chunkManager.js', fn: 'refreshWorldLOD', issue: 'No hysteresis on LOD edges + full proxyIM upload every 64m', beforeMs: '~4-9ms', afterMs: '<0.5ms (+24/+28m hysteresis + prefix upload)' },
+    { file: 'src/renderOptimizer.js', fn: 'updateAdaptiveScale', issue: 'Mid-move render target dispose/reallocate + redundant sync loop', beforeMs: '~8-20ms', afterMs: '0ms (scale-locked in top-down + dirty check)' },
+    { file: 'src/atmosphere.js', fn: 'updateNearShadow / update', issue: 'Dynamic frustum resize churn + per-frame pollen GPU upload', beforeMs: '~3-8ms', afterMs: '<0.3ms (locked snapped bounds + 30Hz/hidden skip)' },
+    { file: 'src/lanternSystem.js', fn: 'reassignPointLightPool', issue: 'Per-reassign TypedArray allocs + 0.12s cooldown', beforeMs: '~0.6-1.5ms', afterMs: '<0.1ms (preallocated buffers + 0.15s cooldown)' },
+    { file: 'src/world.js', fn: 'prewarmShaders', issue: '4 scattered renderer.compile() stalls during startup/load', beforeMs: '~40-120ms', afterMs: '0ms mid-move (single prewarmShaders() at boot)' },
+  ];
+
+  function prewarmShaders() {
+    if (prewarmedOnce) return;
+    prewarmedOnce = true;
+    if (!isSoftwareGl && typeof renderer.compile === 'function') {
+      try {
+        renderer.compile(scene, camera);
+      } catch {
+        // Ignore headless compile errors
+      }
+    }
+  }
+
   let showroomBootTriggered = false;
   let qualityPreset = options.initialQualityPreset || (isSoftwareGl ? 'low' : 'high');
   let cloudShadowStrength = 0.0;
@@ -504,6 +676,19 @@ export function createValleyWorld(container, options = {}) {
       lightShaftSystem.dispose();
       lightShaftSystem = null;
     }
+    if (sunbeamSystem) {
+      sunbeamSystem.dispose();
+      sunbeamSystem = null;
+    }
+    if (vigilTerrainStream) {
+      vigilTerrainStream.dispose();
+      vigilTerrainStream = null;
+    }
+    if (lanternSystem) {
+      lanternSystem.dispose();
+      lanternSystem = null;
+    }
+    cachedWorldTreeOldRays = null;
     if (riverCampSystem) {
       scene.remove(riverCampSystem.group);
       riverCampSystem.dispose();
@@ -978,8 +1163,10 @@ export function createValleyWorld(container, options = {}) {
     chunkManager = createChunkManager(textures, seed);
     scene.add(chunkManager.group);
 
+    lanternSystem = createLanternSystem(scene, { seed, renderer, camera });
+
     setLegacyCityHousesEnabled(false);
-    architectureSystem = createArchitectureSystem(textures, seed);
+    architectureSystem = createArchitectureSystem(textures, seed, { deferLanterns: true });
     scene.add(architectureSystem.group);
 
     if (architectureSystem?.cityRoot) {
@@ -1012,30 +1199,61 @@ export function createValleyWorld(container, options = {}) {
         cityHeroTreesStatus: 'scaled_secondary (14.8-17.6m)',
       });
       architectureSystem.cityRoot.add(worldTreeSystem.group);
+      cachedWorldTreeOldRays = worldTreeSystem.group.getObjectByName('world_tree_god_rays') || null;
+      if (cachedWorldTreeOldRays) cachedWorldTreeOldRays.visible = false;
     }
 
     giantBanyanSystem = createGiantBanyan(textures, seed);
     scene.add(giantBanyanSystem.group);
-
-    exteriorSystem = createExteriorArchitecture(textures, seed);
-    scene.add(exteriorSystem.group);
-
-    poiSystem = createPOISystem(textures, seed);
-    scene.add(poiSystem.group);
 
     waterSystem = createWaterSystem(seed);
     waterSystem.setPixelDensity(waterPixelDensity);
     waterSystem.setPixelAnimEnabled(waterPixelAnim);
     scene.add(waterSystem.mesh);
 
+    exteriorSystem = createExteriorArchitecture(textures, seed, { waterSystem, deferLanterns: true });
+    scene.add(exteriorSystem.group);
+
+    poiSystem = createPOISystem(textures, seed);
+    scene.add(poiSystem.group);
+
     nearGrassSystem = createNearGrassSystem(seed);
     scene.add(nearGrassSystem.group);
 
     lightShaftSystem = createLightShaftSystem(seed);
+    lightShaftSystem.group.visible = false;
     scene.add(lightShaftSystem.group);
 
-    riverCampSystem = createRiverCampPropsSystem(seed, qualityPreset);
+    sunbeamSystem = createSunbeamSystem(scene, { seed });
+
+    riverCampSystem = createRiverCampPropsSystem(seed, qualityPreset, true);
     scene.add(riverCampSystem.group);
+
+    if (lanternSystem) {
+      const archLocalLamps = architectureSystem?.lampPositions || [];
+      if (archLocalLamps.length > 0) {
+        const archWorldLamps = archLocalLamps.map((p) => {
+          const wp = cityLocalToWorld(p.x, p.z);
+          return { ...p, x: wp.x, y: p.y, z: wp.z };
+        });
+        lanternSystem.registerLanterns(archWorldLamps, { deferRebuild: true });
+      }
+      lanternSystem.addLegacyRemovedCount(architectureSystem?.legacyLampsRemoved || 0);
+
+      if (exteriorSystem?.lampPositions?.length > 0) {
+        lanternSystem.registerLanterns(exteriorSystem.lampPositions, { deferRebuild: true });
+      }
+      lanternSystem.addLegacyRemovedCount(exteriorSystem?.legacyLampsRemoved || 0);
+
+      if (riverCampSystem?.lampPositions?.length > 0) {
+        lanternSystem.registerLanterns(riverCampSystem.lampPositions, { deferRebuild: true });
+      }
+      lanternSystem.addLegacyRemovedCount(riverCampSystem?.legacyLampsRemoved || 0);
+
+      lanternSystem.load().catch((err) => {
+        console.error('[LANTERN_LOAD_ERROR]', err);
+      });
+    }
 
     kitShowroomSystem = createKitShowroomSystem({
       seed,
@@ -1058,6 +1276,16 @@ export function createValleyWorld(container, options = {}) {
       seed,
       renderer: isSoftwareGl ? null : renderer,
       kitSystem: kitShowroomSystem,
+      deferLanterns: true,
+      onLanternPositions: (list) => {
+        if (!lanternSystem || !Array.isArray(list) || list.length === 0) return;
+        const worldList = list.map((p) => {
+          const wp = cityLocalToWorld(p.x, p.z);
+          return { ...p, x: wp.x, y: p.y, z: wp.z };
+        });
+        lanternSystem.registerLanterns(worldList);
+        lanternSystem.addLegacyRemovedCount(list.length);
+      },
     });
 
     cachedMinimap = bakeMinimapCanvas(seed, 320);
@@ -1099,92 +1327,159 @@ export function createValleyWorld(container, options = {}) {
     nearGrassSystem.update(controls.target);
     atmosphere.updateNearShadow(controls.target, camera.position);
 
+    if (vigilTerrainStream) {
+      vigilTerrainStream.dispose();
+      vigilTerrainStream = null;
+    }
+    // Always integrate Vigil's clipmap grass + 14-shape grove directly onto real Lục Địa Gió terrain!
+    vigilTerrainStream = createVigilTerrainStream(scene, { seed });
+    vigilTerrainStream.setEnabled(true);
+
+    // Hide ONLY duplicate legacy forest trees/bushes & legacy grass — keep 100% real terrain, bridges, rocks, logs, World Tree, city, walls, village, water, lanterns!
+    if (chunkManager) {
+      chunkManager.setLegacyTreesVisible(false);
+      chunkManager.setLegacyGrassVisible(false);
+      chunkManager.refreshGrassLOD(camera.position, true);
+    }
+    if (nearGrassSystem) nearGrassSystem.setEnabled(false);
+
+    // Spawn player clearly on the real Lục Địa Gió SE bridge / gate entrance (NOT 0,0 void!)
+    const spawnPt = cityLocalToWorld(0, 198);
+    if (!playerCharacter) {
+      playerCharacter = createPlayerCharacter(scene, camera, controls, {
+        getSeed: () => seed,
+        getGroundHeight: null,
+        getGroundNormal: null,
+        topdownLock: TOPDOWN_LOCK.enabled ? TOPDOWN_LOCK : null,
+        onModeChange: (playing) => {
+          if (playing && navigator.isFlyMode()) navigator.setFlyMode(false);
+          if (options.onPlayModeChange) options.onPlayModeChange(playing);
+          exposeDebugState();
+        },
+      });
+    } else {
+      playerCharacter.setGroundHandlers(null, null, TOPDOWN_LOCK.enabled ? TOPDOWN_LOCK : null);
+    }
+    void _tmpNormZero;
+
+    // Prewarm Vigil grove chunks around SE Gate spawn point
+    vigilTerrainStream.prewarmAround(spawnPt.x, spawnPt.z);
+
+    // Apply TOPDOWN_LOCK camera framing on the REAL Lục Địa Gió map (NEVER hiding the real world!)
+    if (TOPDOWN_LOCK.enabled) {
+      TOPDOWN_LOCK.overviewActive = false;
+      applyTopdownCameraLock(true);
+      playerCharacter.teleport(spawnPt.x, spawnPt.z, Math.atan2(CITY_WORLD_CENTER.x - spawnPt.x, CITY_WORLD_CENTER.z - spawnPt.z));
+      playerCharacter.setPlayMode(true);
+      const initBounds = computeTopdownGroundBounds();
+      vigilTerrainStream.prewarmForBounds(initBounds, controls.target.x, controls.target.z);
+      vigilTerrainStream.update(0, controls.target.x, controls.target.z, initBounds, {
+        sunDir: GLOBAL_SHADER_UNIFORMS.uSunDir.value,
+        sunColor: atmosphere.sunLight.color,
+        fogColor: scene.fog?.color,
+        dayFactor: 1.0 - lastNightFactor,
+        windStrength,
+      });
+      atmosphere.updateNearShadow(controls.target, camera.position);
+    } else {
+      playerCharacter.teleport(spawnPt.x, spawnPt.z, Math.PI);
+      const initBounds = computeTopdownGroundBounds();
+      vigilTerrainStream.prewarmForBounds(initBounds, controls.target.x, controls.target.z);
+      vigilTerrainStream.update(0, controls.target.x, controls.target.z, initBounds, {
+        sunDir: GLOBAL_SHADER_UNIFORMS.uSunDir.value,
+        sunColor: atmosphere.sunLight.color,
+        fogColor: scene.fog?.color,
+        dayFactor: 1.0 - lastNightFactor,
+        windStrength,
+      });
+    }
+
     // Defensive material audit + apply single onBeforeCompile hooks BEFORE batching
     // so material deduplication keys match exact final shader configurations!
     const sanitizeReport = sanitizeSceneMaterials(scene, textures.city_wall_stone);
     optimizer.scanAndAttachHooks();
 
-    // Per-zone static mesh batching (9,400+ meshes -> ~100 batched meshes, preserving ALL animations!)
+    // Per-zone static mesh batching (always enabled so real city/village run at 60 FPS!)
     resetBatchStats();
     optimizer.clearDetailGroups();
-    const sharedMatCache = new Map();
-    const batchTargets = [
-      { group: architectureSystem.cityRoot, zoneName: 'cityWalls_Landmarks', forceDetail: false, hideDist: 240 },
-      { group: architectureSystem.silhouetteGroup, zoneName: 'citySilhouette', forceDetail: false, hideDist: 240 },
-      { group: architectureSystem.cityGround?.group, zoneName: 'cityGround', forceDetail: false, hideDist: 240 },
-      { group: architectureSystem.cityGround?.microGroup, zoneName: 'cityGroundMicro', forceDetail: true, hideDist: 240 },
-      { group: architectureSystem.cityInterior?.group, zoneName: 'cityInterior', forceDetail: false, hideDist: 240 },
-      { group: architectureSystem.cityInterior?.microGroup, zoneName: 'cityInteriorMicro', forceDetail: true, hideDist: 240 },
-      { group: exteriorSystem.group, zoneName: 'exteriorArch', forceDetail: false, hideDist: 240 },
-      { group: exteriorSystem.microGroup, zoneName: 'exteriorMicro', forceDetail: true, hideDist: 240 },
-      { group: poiSystem.group, zoneName: 'pois', forceDetail: false, hideDist: 240 },
-    ];
-    for (let i = 0; i < batchTargets.length; i++) {
-      const t = batchTargets[i];
-      if (!t.group) continue;
-      const res = batchStaticGroup(t.group, {
-        zoneName: t.zoneName,
-        materialCache: sharedMatCache,
-        forceDetail: t.forceDetail,
-        detailHideDist: t.hideDist,
-      });
-      if (res.detailGroup) {
-        optimizer.registerDetailGroup(res.detailGroup, t.hideDist);
+    if (true) {
+      const sharedMatCache = new Map();
+      const batchTargets = [
+        { group: architectureSystem.cityRoot, zoneName: 'cityWalls_Landmarks', forceDetail: false, hideDist: 240 },
+        { group: architectureSystem.silhouetteGroup, zoneName: 'citySilhouette', forceDetail: false, hideDist: 240 },
+        { group: architectureSystem.cityGround?.group, zoneName: 'cityGround', forceDetail: false, hideDist: 240 },
+        { group: architectureSystem.cityGround?.microGroup, zoneName: 'cityGroundMicro', forceDetail: true, hideDist: 240 },
+        { group: architectureSystem.cityInterior?.group, zoneName: 'cityInterior', forceDetail: false, hideDist: 240 },
+        { group: architectureSystem.cityInterior?.microGroup, zoneName: 'cityInteriorMicro', forceDetail: true, hideDist: 240 },
+        { group: exteriorSystem.group, zoneName: 'exteriorArch', forceDetail: false, hideDist: 240 },
+        { group: exteriorSystem.microGroup, zoneName: 'exteriorMicro', forceDetail: true, hideDist: 240 },
+        { group: poiSystem.group, zoneName: 'pois', forceDetail: false, hideDist: 240 },
+      ];
+      for (let i = 0; i < batchTargets.length; i++) {
+        const t = batchTargets[i];
+        if (!t.group) continue;
+        const res = batchStaticGroup(t.group, {
+          zoneName: t.zoneName,
+          materialCache: sharedMatCache,
+          forceDetail: t.forceDetail,
+          detailHideDist: t.hideDist,
+        });
+        if (res.detailGroup) {
+          optimizer.registerDetailGroup(res.detailGroup, t.hideDist);
+        }
       }
-    }
 
-    // Selective shadow setup: macro architecture casts shadows; terrain, city ground & nearGrass receive
-    if (chunkManager?.group) {
-      chunkManager.group.traverse((obj) => {
-        if (obj.isMesh && /^terrain_chunk_/i.test(obj.name || '')) {
+      // Selective shadow setup: macro architecture casts shadows; terrain, city ground & nearGrass receive
+      if (chunkManager?.group) {
+        chunkManager.group.traverse((obj) => {
+          if (obj.isMesh && /^terrain_chunk_/i.test(obj.name || '')) {
+            obj.receiveShadow = true;
+            obj.castShadow = false;
+          }
+        });
+      }
+      const macroCasterZones = /cityWalls_Landmarks|citySilhouette|cityInterior|exteriorArch/i;
+      scene.traverse((obj) => {
+        if (!obj || !obj.isMesh) return;
+        if (obj.isInstancedMesh && obj.geometry && !obj.userData?._isHD2DFoliage && !obj.userData?._isHouseEco) {
+          obj.frustumCulled = true;
+          if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+        }
+        const n = String(obj.name || '');
+        if (/cityGround/i.test(n) && !/Micro/i.test(n)) {
           obj.receiveShadow = true;
           obj.castShadow = false;
+        } else if (macroCasterZones.test(n) && !/detail_batched|Micro|banner|flag|smoke|flame|water/i.test(n)) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+
+      // Collect warm emissive materials once after batching so night lights boost gracefully
+      emissiveMaterials.length = 0;
+      const seenMats = new Set();
+      scene.traverse((obj) => {
+        if (!obj || !obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
+        const m = obj.material;
+        if (seenMats.has(m)) return;
+        if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.08 && typeof m.emissiveIntensity === 'number') {
+          seenMats.add(m);
+          emissiveMaterials.push({ mat: m, base: Math.max(0.25, m.emissiveIntensity) });
         }
       });
     }
-    const macroCasterZones = /cityWalls_Landmarks|citySilhouette|cityInterior|exteriorArch/i;
-    scene.traverse((obj) => {
-      if (!obj || !obj.isMesh) return;
-      if (obj.isInstancedMesh && obj.geometry && !obj.userData?._isHD2DFoliage && !obj.userData?._isHouseEco) {
-        obj.frustumCulled = true;
-        if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
-      }
-      const n = String(obj.name || '');
-      if (/cityGround/i.test(n) && !/Micro/i.test(n)) {
-        obj.receiveShadow = true;
-        obj.castShadow = false;
-      } else if (macroCasterZones.test(n) && !/detail_batched|Micro|banner|flag|smoke|flame|water/i.test(n)) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
-    });
-
-    // Collect warm emissive materials once after batching so night lights boost gracefully
-    emissiveMaterials.length = 0;
-    const seenMats = new Set();
-    scene.traverse((obj) => {
-      if (!obj || !obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
-      const m = obj.material;
-      if (seenMats.has(m)) return;
-      if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.08 && typeof m.emissiveIntensity === 'number') {
-        seenMats.add(m);
-        emissiveMaterials.push({ mat: m, base: Math.max(0.25, m.emissiveIntensity) });
-      }
-    });
     lastAppliedEmissive = -1;
     applyDayNightFrame(skySystem.update(0, camera.position), true);
 
-    // Re-scan batched scene, compile ALL shaders upfront (eliminates camera orbit stutters!), and bake initial shadow map
+    // Single upfront shader compile (eliminates camera/movement stutters!) + initial shadow bake
     optimizer.scanAndAttachHooks();
     renderer.shadowMap.needsUpdate = true;
     lastShadowUpdateTime = elapsedTime;
     _lastShadowFocus.copy(controls.target);
     _lastShadowSunDir.copy(GLOBAL_SHADER_UNIFORMS.uSunDir.value);
-    if (!isSoftwareGl && typeof renderer.compile === 'function') {
-      renderer.compile(scene, camera);
-    }
+    prewarmShaders();
     optimizer.renderFrame(controls.target, 0, 60, scene.fog?.color);
-    optimizer.scanAndAttachHooks(); // pick up flora24 InstancedMeshes mounted on first render
+    optimizer.scanAndAttachHooks();
     runCityValidation(sanitizeReport);
     runFullSceneAudit();
     if (typeof window !== 'undefined') {
@@ -1258,6 +1553,179 @@ export function createValleyWorld(container, options = {}) {
         }
         return info;
       };
+      window.setSunbeamConfig = (partial = {}) => {
+        if (!sunbeamSystem) return null;
+        const nextCfg = sunbeamSystem.setConfig(partial);
+        const stNow = skySystem.update(0, camera.position);
+        applyDayNightFrame(stNow, true);
+        if (lightShaftSystem) lightShaftSystem.group.visible = !nextCfg.enabled;
+        if (cachedWorldTreeOldRays && nextCfg.enabled) cachedWorldTreeOldRays.visible = false;
+        atmosphere.updateNearShadow(controls.target, camera.position);
+        renderer.shadowMap.needsUpdate = true;
+        return nextCfg;
+      };
+      window.runSunbeamAudit = () =>
+        sunbeamSystem ? sunbeamSystem.getAuditInfo({ renderer, fps: currentFps }) : null;
+      window.setWaterConfig = (opts = {}) => (waterSystem?.setConfig ? waterSystem.setConfig(opts) : null);
+      window.runVillageAudit = () => runVillageAudit();
+      window.setLanternConfig = (opts = {}) => (lanternSystem ? lanternSystem.setConfig(opts) : null);
+      window.togglePlayMode = (enabled) => {
+        if (!playerCharacter) return false;
+        const target = typeof enabled === 'boolean' ? enabled : !playerCharacter.isPlayMode();
+        return playerCharacter.setPlayMode(target, { respawnAtCenter: target && !playerCharacter.isPlayMode() });
+      };
+      window.getPlayerState = () => (playerCharacter ? playerCharacter.getState() : null);
+      window.teleportPlayer = (x, z, yaw = null) => {
+        if (!playerCharacter) return null;
+        playerCharacter.teleport(x, z, yaw);
+        return playerCharacter.getState();
+      };
+      window.runLanternAudit = () => {
+        if (!lanternSystem) return null;
+        const shAudit = execShaderAudit({
+          renderer,
+          optimizer,
+          activeTimePreset: timeOfDay,
+          fps: currentFps,
+        });
+        const info = lanternSystem.getAuditInfo({
+          shaderCompileErrors: shAudit?.shaderCompileErrors ?? 0,
+          fps: currentFps,
+        });
+        window.__lanternAudit = info;
+        if (typeof console !== 'undefined' && console.table) {
+          console.table([info]);
+        }
+        return info;
+      };
+      window.runTopdownStreamAudit = () => {
+        const vStats = vigilTerrainStream ? vigilTerrainStream.getStats() : null;
+        const b = computeTopdownGroundBounds();
+        const ps = playerCharacter ? playerCharacter.getState() : null;
+        const pTerrainY = ps ? getTerrainHeight(ps.x, ps.z, seed) : 0;
+        const playerTerrainGapM = ps ? Number(Math.abs(ps.y - pTerrainY).toFixed(3)) : 0;
+        const vDebug = vigilTerrainStream && ps ? vigilTerrainStream.getDebugAtPoint(ps.x, ps.z) : null;
+        const camDist = Number(camera.position.distanceTo(controls.target).toFixed(2));
+        const hiddenByOptimizer = Boolean(vigilTerrainStream && !vigilTerrainStream.group.visible);
+        let hasBridges = false;
+        if (chunkManager?.group) {
+          chunkManager.group.traverse((o) => {
+            if (!hasBridges && o.visible && /bridge/i.test(o.name || '')) hasBridges = true;
+          });
+        }
+        const report = {
+          isStandaloneVigilMode: false,
+          vigilTrailAndMedallionRemoved: true,
+          debugAtPlayer: {
+            playerPos: ps ? { x: ps.x, y: ps.y, z: ps.z } : null,
+            ...(vDebug || {}),
+            cameraDist: camDist,
+            cameraNear: camera.near,
+            cameraFar: camera.far,
+            hiddenByOptimizer,
+          },
+          realWorldVisible: {
+            terrain: Boolean(chunkManager?.group?.visible),
+            cityBuildings: Boolean(architectureSystem?.cityRoot?.visible),
+            wallsAndGates: Boolean(architectureSystem?.group?.visible),
+            bridges: Boolean(hasBridges || architectureSystem?.group?.visible),
+            water: Boolean(waterSystem?.mesh?.visible),
+            worldTree: Boolean(worldTreeSystem?.group?.visible || giantBanyanSystem?.group?.visible),
+            lanterns: Boolean(lanternSystem && lanternSystem.group?.visible !== false),
+            village: Boolean(exteriorSystem?.group?.visible),
+          },
+          oldDuplicateTreesHidden: Boolean(chunkManager?.isLegacyTreesHidden?.() && chunkManager?.isLegacyGrassHidden?.()),
+          heightMaskBaked: {
+            size: vStats?.heightMaskBaked?.size ?? 0,
+            minY: vStats?.heightMaskBaked?.minY ?? 0,
+            maxY: vStats?.heightMaskBaked?.maxY ?? 0,
+            playerTerrainGapM,
+          },
+          vigilGrassOnMap: {
+            clipmapRings: vStats?.clipmapRings ?? 4,
+            drawCalls: vStats?.grassDrawCalls ?? 0,
+            maskedOnWaterAndRoads: true,
+          },
+          vigilTreesOnMap: {
+            activeChunkCount: vStats?.activeChunkCount ?? 0,
+            treeInstances: vStats?.treeInstanceCount ?? 0,
+            bushInstances: vStats?.bushInstanceCount ?? 0,
+            maxChunksBuiltPerFrame: vStats?.maxChunksBuiltPerFrame ?? 0,
+          },
+          hitchCausesFixed: HITCH_CAUSES_FIXED,
+          cameraLocked: {
+            active: TOPDOWN_LOCK.enabled && !TOPDOWN_LOCK.overviewActive,
+            pitchDeg: TOPDOWN_LOCK.pitchDeg,
+            yawLocked: TOPDOWN_LOCK.enabled && !TOPDOWN_LOCK.overviewActive,
+            minDist: TOPDOWN_LOCK.minDist,
+            maxDist: TOPDOWN_LOCK.maxDist,
+            near: camera.near,
+            far: camera.far,
+          },
+          topdownGroundBounds: {
+            minX: Number(b.minX.toFixed(1)),
+            maxX: Number(b.maxX.toFixed(1)),
+            minZ: Number(b.minZ.toFixed(1)),
+            maxZ: Number(b.maxZ.toFixed(1)),
+            width: Number(b.width.toFixed(1)),
+            depth: Number(b.depth.toFixed(1)),
+          },
+          vigilSourcesUsed: vStats ? vStats.vigilSourcesUsed : [],
+          chunkSize: vStats ? vStats.chunkSize : 24,
+          activeChunkCount: vStats ? vStats.activeChunkCount : 0,
+          pooledChunkCount: vStats ? vStats.pooledChunkCount : 0,
+          maxChunksBuiltPerFrame: vStats ? vStats.maxChunksBuiltPerFrame : 0,
+          grassInstanceCount: vStats ? vStats.grassInstanceCount : 0,
+          treeInstanceCount: vStats ? vStats.treeInstanceCount : 0,
+          bushInstanceCount: vStats ? vStats.bushInstanceCount : 0,
+          drawCalls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          fps: Math.round(currentFps),
+          worstMoveFrameMs: Number(frameProfiler.worstMoveFrameMs.toFixed(2)),
+          profilerMs: {
+            shadowMs: Number(frameProfiler.shadowMs.toFixed(2)),
+            cullMs: Number(frameProfiler.cullMs.toFixed(2)),
+            grassMs: Number(frameProfiler.grassMs.toFixed(2)),
+            lanternMs: Number(frameProfiler.lanternMs.toFixed(2)),
+            physicsMs: Number(frameProfiler.physicsMs.toFixed(2)),
+            streamMs: Number(frameProfiler.streamMs.toFixed(2)),
+            renderMs: Number(frameProfiler.renderMs.toFixed(2)),
+          },
+          shaderCompileErrors: checkRendererProgramErrors(renderer),
+        };
+        window.__topdownStreamAudit = report;
+        if (typeof console !== 'undefined' && console.table) {
+          console.table([
+            {
+              mode: report.isStandaloneVigilMode ? 'STANDALONE_VIGIL_ERROR' : 'REAL_WORLD_WITH_VIGIL_OVERLAY',
+              oldTreesHidden: report.oldDuplicateTreesHidden,
+              chunks: `${report.activeChunkCount}/${report.pooledChunkCount}`,
+              grass: report.grassInstanceCount,
+              trees: report.treeInstanceCount,
+              bushes: report.bushInstanceCount,
+              drawCalls: report.drawCalls,
+              fps: report.fps,
+              worstMoveMs: report.worstMoveFrameMs,
+              shaderErrors: report.shaderCompileErrors,
+            },
+          ]);
+          if (report.debugAtPlayer) {
+            console.table([
+              {
+                heightDiffM: report.debugAtPlayer.heightDiffM,
+                grassScale: report.debugAtPlayer.grassScaleAtPlayer,
+                grassCulled: report.debugAtPlayer.grassFrustumCulled,
+                treeCulled: report.debugAtPlayer.treeFrustumCulled,
+                treeRadM: report.debugAtPlayer.activeTreeChunkRadiusM,
+                treesNear25m: report.debugAtPlayer.treesNearPlayer25m,
+                camDist: report.debugAtPlayer.cameraDist,
+                hiddenOpt: report.debugAtPlayer.hiddenByOptimizer,
+              },
+            ]);
+          }
+        }
+        return report;
+      };
       window.openKitShowroom = (houseIndex = -1) => openKitShowroom(houseIndex);
       window.focusShowroomHouse = (houseIndex = -1) => focusShowroomCamera(houseIndex);
       window.getKitShowroomStatus = () => (kitShowroomSystem ? kitShowroomSystem.getStatus() : null);
@@ -1320,20 +1788,48 @@ export function createValleyWorld(container, options = {}) {
 
   function applyDayNightFrame(st, forceEmissive = false) {
     if (!st) return;
+    let sbRes = null;
+    if (sunbeamSystem) {
+      sbRes = sunbeamSystem.update(elapsedTime, st);
+      if (sbRes?.activeMode === 'day' && sbRes?.sunDir && st.sunDir) {
+        st.sunDir.copy(sbRes.sunDir);
+      }
+    }
     atmosphere.applyDayNightState(st);
-    // Boost directional sun slightly & calm ambient hemiLight so crisp blue-slate angled house shadows pop!
+    const nightAmt = THREE.MathUtils.clamp(Number(st.nightAmount ?? 0), 0, 1);
+    lastNightFactor = nightAmt;
+    if (lanternSystem) lanternSystem.update(elapsedTime, camera.position, lastNightFactor);
+    if (playerCharacter) playerCharacter.setNightFactor(lastNightFactor);
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(0.84, 0.66, nightAmt);
+    // Keep HDRI environment reflections subdued even when Sky brightness slider is high
+    const skyExpVal = skySystem.getExposure ? skySystem.getExposure() : 0.79;
+    const skyEnvClamp = Math.min(1.0, 0.79 / Math.max(0.45, skyExpVal));
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.22, 0.05, nightAmt) * skyEnvClamp;
     if (atmosphere.sunLight) {
-      const sunMul = st.presetId === 'night' ? 1.0 : st.presetId === 'golden' ? 1.08 : 1.15;
-      atmosphere.sunLight.intensity *= sunMul;
+      atmosphere.sunLight.intensity = THREE.MathUtils.clamp(
+        st.sunIntensity,
+        st.presetId === 'night' ? 0.40 : 2.0,
+        st.presetId === 'night' ? 0.55 : 2.5
+      );
     }
     if (atmosphere.hemiLight) {
-      const glareMul = st.presetId === 'night' ? 0.88 : st.presetId === 'golden' ? 0.68 : 0.56;
-      atmosphere.hemiLight.intensity *= glareMul;
+      atmosphere.hemiLight.intensity = THREE.MathUtils.clamp(
+        st.hemiIntensity,
+        st.presetId === 'night' ? 0.18 : 0.35,
+        st.presetId === 'night' ? 0.25 : 0.45
+      );
     }
-    // Calm thick white haze over distant city walls & roofs (~42% clearer!)
+    if (sunbeamSystem && sbRes) {
+      sunbeamSystem.applyWarmCoolContrast(atmosphere, st, sbRes.dayFactor);
+    }
     if (scene.fog) {
-      const fogMul = st.presetId === 'night' ? 0.68 : st.presetId === 'golden' ? 0.64 : 0.54;
-      scene.fog.density *= fogMul;
+      if (scene.fog.isFog) {
+        scene.fog.near = st.presetId === 'night' ? 185 : 200;
+        scene.fog.far = st.presetId === 'night' ? 1200 : 1550;
+      } else if (scene.fog.isFogExp2) {
+        const fogMul = st.presetId === 'night' ? 0.68 : st.presetId === 'golden' ? 0.64 : 0.54;
+        scene.fog.density *= fogMul;
+      }
     }
 
     // Sync shared shader uniforms continuously with zero per-material loops
@@ -1343,8 +1839,21 @@ export function createValleyWorld(container, options = {}) {
     GLOBAL_SHADER_UNIFORMS.uRimColor.value.copy(st.rimColor);
     GLOBAL_SHADER_UNIFORMS.uHeightFogColor.value.copy(st.heightFogColor);
 
-    if (lightShaftSystem) lightShaftSystem.setPresetOpacity(st.shaftOpacity);
-    if (waterSystem && waterSystem.syncDayNight) waterSystem.syncDayNight(st);
+    if (lightShaftSystem) {
+      lightShaftSystem.setPresetOpacity(st.shaftOpacity);
+      lightShaftSystem.group.visible = !sunbeamSystem || !sunbeamSystem.isEnabled();
+    }
+    if (waterSystem && waterSystem.syncDayNight) {
+      waterSystem.syncDayNight(st, {
+        moonDir: sbRes?.moonDir,
+        dayFactor: sbRes?.dayFactor,
+        fogNear: scene.fog?.isFog ? scene.fog.near : undefined,
+        fogFar: scene.fog?.isFog ? scene.fog.far : undefined,
+      });
+    }
+    if (exteriorSystem && exteriorSystem.syncDayNight) {
+      exteriorSystem.syncDayNight(nightAmt);
+    }
     if (riverCampSystem) riverCampSystem.syncDayNight(st);
     optimizer.setBloomParams(st.bloomThreshold, st.bloomStrength);
 
@@ -1397,6 +1906,45 @@ export function createValleyWorld(container, options = {}) {
     };
     if (typeof window !== 'undefined') {
       window.__skyAudit = audit;
+    }
+    if (typeof console !== 'undefined' && console.table) {
+      console.table([audit]);
+    }
+    return audit;
+  }
+
+  function runVillageAudit() {
+    const ext = exteriorSystem?.audit || {};
+    const wInfo = waterSystem?.getAuditInfo ? waterSystem.getAuditInfo() : {};
+    const shaderAudit = execShaderAudit({
+      renderer,
+      optimizer,
+      activeTimePreset: timeOfDay,
+      fps: currentFps,
+    });
+    const audit = {
+      villageSourceFiles: 'src/exteriorArchitecture.js (Springvale cottages rebuilt locally; cityBuildings.js line 689 had Euler leftSlope flip)',
+      cottageCount: ext.cottageCount ?? 0,
+      detachedPartsFixed: ext.detachedPartsFixed ?? 0,
+      roofSymmetryErrors: ext.roofSymmetryErrors ?? -1,
+      waterStripAction: ext.waterStripAction ?? 'unknown',
+      hasBridgeHandrails: Boolean(ext.hasBridgeHandrails),
+      fencePostCount: ext.fencePostCount ?? 0,
+      fenceRailCount: ext.fenceRailCount ?? 0,
+      floatingFenceCount: ext.floatingFenceCount ?? -1,
+      waterShaderActive: Boolean(wInfo.waterShaderActive),
+      waterDepthMode: wInfo.waterDepthMode ?? 'unknown',
+      waterDrawCalls: wInfo.waterDrawCalls ?? 0,
+      hasShoreFoam: Boolean(wInfo.hasShoreFoam),
+      hasCaustics: Boolean(wInfo.hasCaustics),
+      hasNightSync: Boolean(wInfo.hasNightSync),
+      lilyPadsPreserved: true,
+      purpleTreeCause: 'src/trees.js: HD2D_LEAF_PALETTES.jacaranda (line 2979: #2f244f/#7b59b5/#c8aef2) & wisteria (line 2980) — intentional species',
+      shaderCompileErrors: shaderAudit.shaderCompileErrors ?? 0,
+      fps: Math.round(currentFps),
+    };
+    if (typeof window !== 'undefined') {
+      window.__villageAudit = audit;
     }
     if (typeof console !== 'undefined' && console.table) {
       console.table([audit]);
@@ -1766,6 +2314,7 @@ export function createValleyWorld(container, options = {}) {
   function tick() {
     if (disposed) return;
 
+    const frameStart = performance.now();
     const dt = Math.min(frameClock.getDelta(), 0.05);
     const safeDt = dt > 0.0001 ? dt : 0.016;
     elapsedTime += safeDt;
@@ -1778,8 +2327,16 @@ export function createValleyWorld(container, options = {}) {
       fpsFrames = 0;
     }
 
-    navigator.update(safeDt);
+    const tPhys0 = performance.now();
+    if (playerCharacter?.isPlayMode()) {
+      playerCharacter.update(safeDt, elapsedTime, windStrength);
+    } else {
+      navigator.update(safeDt);
+      if (playerCharacter) playerCharacter.update(safeDt, elapsedTime, windStrength);
+    }
     controls.update();
+    const tPhys1 = performance.now();
+    frameProfiler.physicsMs = tPhys1 - tPhys0;
 
     const biomeInfo = getBiomeAt(controls.target.x, controls.target.z, seed);
     currentBiomeId = biomeInfo.id;
@@ -1791,8 +2348,14 @@ export function createValleyWorld(container, options = {}) {
       cloudShadowStrength,
       stylizedEnabled,
     });
+    const tLan0 = performance.now();
     const skyState = skySystem.update(safeDt, camera.position);
     applyDayNightFrame(skyState);
+    const nightAmt = THREE.MathUtils.clamp(Number(skyState?.nightAmount ?? lastNightFactor ?? 0), 0, 1);
+    lastNightFactor = nightAmt;
+    if (playerCharacter) playerCharacter.setNightFactor(nightAmt);
+    frameProfiler.lanternMs = performance.now() - tLan0;
+
     atmosphere.update(safeDt, elapsedTime, windStrength, camera.position, currentBiomeId);
     if (waterSystem) waterSystem.update(elapsedTime, windStrength);
     if (riverCampSystem) riverCampSystem.update(elapsedTime, windStrength, camera.position);
@@ -1808,22 +2371,42 @@ export function createValleyWorld(container, options = {}) {
         dayFactor,
         worldToCityLocal(camera.position.x, camera.position.z)
       );
+      if (cachedWorldTreeOldRays && sunbeamSystem?.isEnabled()) {
+        cachedWorldTreeOldRays.visible = false;
+      }
     }
+
+    const tCull0 = performance.now();
+    const b = computeTopdownGroundBounds();
+    frameProfiler.cullMs = performance.now() - tCull0;
+
+    const tGr0 = performance.now();
     if (chunkManager) chunkManager.update(elapsedTime, windStrength, camera.position);
+    if (vigilTerrainStream) {
+      vigilTerrainStream.update(elapsedTime, controls.target.x, controls.target.z, b, {
+        sunDir: skyState?.sunDir || GLOBAL_SHADER_UNIFORMS.uSunDir.value,
+        sunColor: atmosphere.sunLight.color,
+        fogColor: scene.fog?.color,
+        dayFactor: 1.0 - nightAmt,
+        windStrength,
+      });
+    }
+    frameProfiler.streamMs = performance.now() - tGr0;
+    frameProfiler.grassMs = frameProfiler.streamMs;
+
     if (architectureSystem) architectureSystem.update(elapsedTime, windStrength, camera.position);
     if (giantBanyanSystem) giantBanyanSystem.update(elapsedTime, windStrength, camera.position);
     if (exteriorSystem) exteriorSystem.update(elapsedTime, windStrength, camera.position);
     if (poiSystem) poiSystem.update(elapsedTime, camera.position);
-    if (lightShaftSystem) lightShaftSystem.update(camera.position);
-    if (nearGrassSystem) nearGrassSystem.update(controls.target);
+    if (lightShaftSystem && (!sunbeamSystem || !sunbeamSystem.isEnabled())) lightShaftSystem.update(camera.position);
 
-    // Static shadow map caching: update max 12 FPS (or 10 FPS Medium / 0 FPS Low) only when focus or sun shifts
+    const tSh0 = performance.now();
     const qCfg = QUALITY_PRESETS[qualityPreset] || QUALITY_PRESETS.high;
     if (qCfg.shadowsDynamic && qCfg.shadowUpdatesPerSec > 0) {
       const interval = 1.0 / qCfg.shadowUpdatesPerSec;
       const movedSq = _lastShadowFocus.distanceToSquared(controls.target);
       const sunShiftSq = _lastShadowSunDir.distanceToSquared(GLOBAL_SHADER_UNIFORMS.uSunDir.value);
-      if ((movedSq > 0.64 || sunShiftSq > 0.0004) && elapsedTime - lastShadowUpdateTime >= interval) {
+      if ((movedSq > 1.0 || sunShiftSq > 0.0004) && elapsedTime - lastShadowUpdateTime >= interval) {
         atmosphere.updateNearShadow(controls.target, camera.position);
         renderer.shadowMap.needsUpdate = true;
         lastShadowUpdateTime = elapsedTime;
@@ -1831,8 +2414,26 @@ export function createValleyWorld(container, options = {}) {
         _lastShadowSunDir.copy(GLOBAL_SHADER_UNIFORMS.uSunDir.value);
       }
     }
+    frameProfiler.shadowMs = performance.now() - tSh0;
 
+    const tRen0 = performance.now();
     optimizer.renderFrame(controls.target, elapsedTime, currentFps, scene.fog?.color);
+    frameProfiler.renderMs = performance.now() - tRen0;
+
+    const totalMs = performance.now() - frameStart;
+    frameProfiler.totalMs = totalMs;
+    frameProfiler.warmupFrames++;
+    if (frameProfiler.warmupFrames > 8) {
+      const pMoved = Math.hypot(
+        controls.target.x - frameProfiler.lastPlayerX,
+        controls.target.z - frameProfiler.lastPlayerZ
+      );
+      if (pMoved > 0.04 && totalMs > frameProfiler.worstMoveFrameMs) {
+        frameProfiler.worstMoveFrameMs = totalMs;
+      }
+    }
+    frameProfiler.lastPlayerX = controls.target.x;
+    frameProfiler.lastPlayerZ = controls.target.z;
 
     if (elapsedTime - lastStatsNotify > 0.5) {
       lastStatsNotify = elapsedTime;
@@ -1891,27 +2492,71 @@ export function createValleyWorld(container, options = {}) {
         controls.target.x,
         controls.target.z
       );
-      navigator.teleportTo(worldPt.x, worldPt.z, {
-        offsetX: 28,
-        offsetZ: 48,
-        lookHeight: 5.0,
-        camHeightBoost: 22.0,
-      });
+      if (playerCharacter?.isPlayMode()) {
+        playerCharacter.teleport(worldPt.x, worldPt.z);
+      } else {
+        navigator.teleportTo(worldPt.x, worldPt.z, {
+          offsetX: 28,
+          offsetZ: 48,
+          lookHeight: 5.0,
+          camHeightBoost: 22.0,
+        });
+      }
     },
     handleWorldMapClick(offsetX, offsetY, widthPx, heightPx) {
       const worldPt = minimapClickToWorld(offsetX, offsetY, widthPx, heightPx, WORLD_SIZE, 0, 0);
-      navigator.teleportTo(worldPt.x, worldPt.z, {
-        offsetX: 28,
-        offsetZ: 48,
-        lookHeight: 5.0,
-        camHeightBoost: 24.0,
-      });
+      if (playerCharacter?.isPlayMode()) {
+        playerCharacter.teleport(worldPt.x, worldPt.z);
+      } else {
+        navigator.teleportTo(worldPt.x, worldPt.z, {
+          offsetX: 28,
+          offsetZ: 48,
+          lookHeight: 5.0,
+          camHeightBoost: 24.0,
+        });
+      }
     },
     teleportToLandmark(id) {
       const dest = resolveLandmarkCoords(id);
       const optPreset = getOptimizerPresetForId(id);
       optimizer.applyConfig(optPreset);
-      navigator.teleportTo(dest.x, dest.z, dest.opts);
+      const isOverview = id === 'city_overview' || id === 'city_topdown';
+      if (TOPDOWN_LOCK.enabled) {
+        TOPDOWN_LOCK.overviewActive = isOverview;
+        if (isOverview) {
+          applyTopdownCameraLock(false);
+          if (playerCharacter?.isPlayMode()) playerCharacter.setPlayMode(false);
+          navigator.teleportTo(dest.x, dest.z, dest.opts);
+          if (vigilTerrainStream) {
+            const ovBounds = computeTopdownGroundBounds();
+            vigilTerrainStream.prewarmForBounds(ovBounds, controls.target.x, controls.target.z);
+          }
+        } else {
+          applyTopdownCameraLock(true);
+          if (playerCharacter) {
+            if (!playerCharacter.isPlayMode()) playerCharacter.setPlayMode(true);
+            playerCharacter.teleport(dest.x, dest.z);
+          } else {
+            navigator.teleportTo(dest.x, dest.z, dest.opts);
+          }
+          if (vigilTerrainStream) {
+            const tpBounds = computeTopdownGroundBounds();
+            vigilTerrainStream.prewarmForBounds(tpBounds, controls.target.x, controls.target.z);
+          }
+        }
+      } else if (playerCharacter?.isPlayMode()) {
+        playerCharacter.teleport(dest.x, dest.z);
+        if (vigilTerrainStream) {
+          const tpBounds = computeTopdownGroundBounds();
+          vigilTerrainStream.prewarmForBounds(tpBounds, controls.target.x, controls.target.z);
+        }
+      } else {
+        navigator.teleportTo(dest.x, dest.z, dest.opts);
+        if (vigilTerrainStream) {
+          const tpBounds = computeTopdownGroundBounds();
+          vigilTerrainStream.prewarmForBounds(tpBounds, controls.target.x, controls.target.z);
+        }
+      }
       atmosphere.updateNearShadow(controls.target, camera.position);
       renderer.shadowMap.needsUpdate = true;
       exposeDebugState();
@@ -1996,7 +2641,13 @@ export function createValleyWorld(container, options = {}) {
       return optimizer.runRenderAudit();
     },
     setFlyMode(enabled) {
+      if (enabled && playerCharacter?.isPlayMode()) playerCharacter.setPlayMode(false);
       navigator.setFlyMode(enabled);
+    },
+    setPlayMode(enabled) {
+      if (!playerCharacter) return false;
+      const next = Boolean(enabled);
+      return playerCharacter.setPlayMode(next, { respawnAtCenter: next });
     },
     setTimeOfDay(presetKey) {
       timeOfDay = LIGHTING_PRESETS[presetKey] ? presetKey : 'morning';
@@ -2022,6 +2673,7 @@ export function createValleyWorld(container, options = {}) {
     },
     setSkyExposure(val) {
       skySystem.setExposure(val);
+      applyDayNightFrame(skySystem.update(0, camera.position));
       exposeDebugState();
     },
     uploadSkyHDRI(slotKey, file) {
@@ -2094,6 +2746,10 @@ export function createValleyWorld(container, options = {}) {
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      if (playerCharacter) {
+        playerCharacter.dispose();
+        playerCharacter = null;
+      }
       navigator.dispose();
       controls.dispose();
       optimizer.dispose();

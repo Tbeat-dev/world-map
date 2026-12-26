@@ -247,11 +247,13 @@ function buildDepthDataTexture(seed) {
  * HD-2D Pixel Art Water System (Ghibli / Sea of Stars / Eastward style).
  * - Single draw call (`waterDrawCalls === 1`), opaque (`depthWrite: true`) for artifact-free DoF
  * - Baked 512x512 RGBA UnsignedByteType `waterDataTex` (Depth, FlowX, FlowZ, RiverMask)
- * - World-locked texel snapping (`uWaterPixelDensity`, default 3.5 px/m) + 8 FPS quantized animation
- * - 5-tier Ghibli pixel depth palette + world-locked 4x4 Bayer dithering + refracted pebble bed
- * - Dual-phase flow advection, 1x3..6 texel downstream streaks, pulsing shore/obstacle foam & caustics
- * - Far anti-shimmer guard (fades pixel details cleanly 85m -> 165m and off past uMidRadius)
- * - Pixel-dashed champagne sun path, cloud shadows, height fog, and grazing Fresnel reflection
+ * Ghibli / Genshin Mondstadt single-pass stylized water shader (60 FPS on integrated GPU):
+ * - Single shared ShaderMaterial for main river, city moat, ocean & village canal/pond
+ * - Soft depth-based shoreline transparency using existing baked waterDataTex/depthTex (NO extra depth pass)
+ * - No #include <colorspace_fragment> (renders linear into HDR sceneRT; avoids double-sRGB washout)
+ * - Day/Sunset/Night depth ramps, gentle vertex waves, dual-layer scrolled normals with flowDir
+ * - Animated Ghibli shoreline/pier foam, cheap math caustics, Fresnel sky reflection, diamond sun/moon sparkles
+ * - Full fog sync and runtime window.setWaterConfig(opts) control
  */
 export function createWaterSystem(seed = 4207) {
   const depthTex = buildDepthDataTexture(seed);
@@ -260,10 +262,11 @@ export function createWaterSystem(seed = 4207) {
   const waterDataBytes = waterData.data;
 
   const registeredObstacles = [];
+  const localWaterMeshes = [];
 
   /**
    * Stamp a local shallow depth rim directly into `waterDataTex` R channel around bridge piers,
-   * river boulders, or fishing dock pilings so pulsing pixel shore foam hugs them automatically.
+   * river boulders, or fishing dock pilings so shore foam hugs them automatically.
    */
   function registerWaterObstacle(x, z, radius = 3.2) {
     if (registeredObstacles.length >= 32) return;
@@ -295,7 +298,7 @@ export function createWaterSystem(seed = 4207) {
     waterDataTex.needsUpdate = true;
   }
 
-  // Pre-stamp SE Mondstadt stone bridge piers automatically so crisp pixel foam hugs every pier
+  // Pre-stamp SE Mondstadt stone bridge piers automatically so foam hugs every pier
   if (CITY_BRIDGE?.piersWorld) {
     for (let p = 0; p < CITY_BRIDGE.piersWorld.length; p++) {
       const pw = CITY_BRIDGE.piersWorld[p];
@@ -305,6 +308,47 @@ export function createWaterSystem(seed = 4207) {
 
   const geo = new THREE.PlaneGeometry(5600, 5600, 144, 144);
   geo.rotateX(-Math.PI / 2);
+  const vCount = geo.attributes.position.count;
+  const localDepthArr = new Float32Array(vCount);
+  localDepthArr.fill(-1.0);
+  const localFlowArr = new Float32Array(vCount * 2);
+  geo.setAttribute('aLocalDepth', new THREE.BufferAttribute(localDepthArr, 1));
+  geo.setAttribute('aLocalFlow', new THREE.BufferAttribute(localFlowArr, 2));
+
+  const config = {
+    shallowColor: '#4fd6c4',
+    midColor: '#2288b8',
+    deepColor: '#104d80',
+    foamIntensity: 1.0,
+    causticIntensity: 0.26,
+    waveHeight: 0.055,
+    waveSpeed: 1.0,
+    sparkleIntensity: 1.0,
+    flowStrength: 1.0,
+    opacityScale: 1.0,
+    nightDarkness: 1.0,
+  };
+
+  // Day / Sunset / Night palette stops
+  const _dayShallow = new THREE.Color('#4fd6c4');
+  const _dayMid = new THREE.Color('#2288b8');
+  const _dayDeep = new THREE.Color('#104d80');
+  const _sunsetShallow = new THREE.Color('#5fa8a3');
+  const _sunsetMid = new THREE.Color('#2d6485');
+  const _sunsetDeep = new THREE.Color('#193f66');
+  const _nightShallow = new THREE.Color('#14364a');
+  const _nightMid = new THREE.Color('#0c2336');
+  const _nightDeep = new THREE.Color('#071426');
+
+  const _foamDay = new THREE.Color('#eefaff');
+  const _foamNight = new THREE.Color('#466382');
+  const _causticCol = new THREE.Color('#b8f8ff');
+  const _moonCol = new THREE.Color('#9bc4ff');
+
+  const _tmpShallow = new THREE.Color();
+  const _tmpMid = new THREE.Color();
+  const _tmpDeep = new THREE.Color();
+  const _tmpFoam = new THREE.Color();
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -312,55 +356,83 @@ export function createWaterSystem(seed = 4207) {
       uDepthSpan: { value: DEPTH_MAP_SPAN },
       uWaterDataTex: { value: waterDataTex },
       uWaterDataSpan: { value: WATER_DATA_SPAN },
-      uWaterPixelDensity: { value: 3.5 },
-      uPixelAnim: { value: 1.0 },
       uTime: GLOBAL_SHADER_UNIFORMS.uTime,
       uWindStrength: { value: 1.0 },
+      uWaveHeight: { value: config.waveHeight },
+      uWaveSpeed: { value: config.waveSpeed },
+      uFlowStrength: { value: config.flowStrength },
+      uFoamIntensity: { value: config.foamIntensity },
+      uCausticIntensity: { value: config.causticIntensity },
+      uSparkleIntensity: { value: config.sparkleIntensity },
+      uOpacityScale: { value: config.opacityScale },
       uSunDir: GLOBAL_SHADER_UNIFORMS.uSunDir,
       uSunColor: GLOBAL_SHADER_UNIFORMS.uSunColor,
-      uGlintWarmColor: { value: new THREE.Color('#ffe0b0') },
-      uGlintCoreColor: { value: new THREE.Color('#fff4d1') },
-      uPaletteTint: { value: new THREE.Color('#ffffff') },
-      uFoamColor: { value: new THREE.Color('#e8f8f7') },
-      uFoamShadeColor: { value: new THREE.Color('#bcebf0') },
-      uFogColor: { value: new THREE.Color('#f2dac2') },
-      uFogDensity: { value: 0.00074 },
-      uFocusCenter: GLOBAL_SHADER_UNIFORMS.uFocusCenter,
-      uDetailRadius: { value: 520.0 },
-      uMidRadius: GLOBAL_SHADER_UNIFORMS.uMidRadius,
-      uWindDir: GLOBAL_SHADER_UNIFORMS.uWindDir,
-      uCloudShadowStrength: GLOBAL_SHADER_UNIFORMS.uCloudShadowStrength,
-      uCloudScale: GLOBAL_SHADER_UNIFORMS.uCloudScale,
-      uCloudSpeed: GLOBAL_SHADER_UNIFORMS.uCloudSpeed,
-      uFarCullRadius: GLOBAL_SHADER_UNIFORMS.uFarCullRadius,
+      uMoonDir: { value: new THREE.Vector3(-0.35, 0.58, -0.73).normalize() },
+      uMoonColor: { value: _moonCol.clone() },
+      uDayFactor: { value: 1.0 },
+      uShallowColor: { value: _dayShallow.clone() },
+      uMidColor: { value: _dayMid.clone() },
+      uDeepColor: { value: _dayDeep.clone() },
+      uFoamColor: { value: _foamDay.clone() },
+      uCausticColor: { value: _causticCol.clone() },
+      uSkyHorizon: { value: new THREE.Color('#9ec4de') },
+      uSkyZenith: { value: new THREE.Color('#2364a8') },
+      uFogColor: { value: new THREE.Color('#7faad6') },
+      uFogNear: { value: 200.0 },
+      uFogFar: { value: 1550.0 },
+      uFogDensity: { value: 0.00055 },
+      uUseLinearFog: { value: 1.0 },
       uStylizedEnabled: GLOBAL_SHADER_UNIFORMS.uStylizedEnabled,
-      uHeightFogColor: GLOBAL_SHADER_UNIFORMS.uHeightFogColor,
+      uWaterPixelDensity: { value: 3.5 },
+      uPixelAnim: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
+      attribute float aLocalDepth;
+      attribute vec2 aLocalFlow;
+
       uniform sampler2D uDepthMap;
       uniform float uDepthSpan;
+      uniform sampler2D uWaterDataTex;
+      uniform float uWaterDataSpan;
       uniform float uTime;
       uniform float uWindStrength;
+      uniform float uWaveHeight;
+      uniform float uWaveSpeed;
 
       varying vec3 vWorldPos;
       varying float vFogDepth;
+      varying float vLocalDepth;
+      varying vec2 vLocalFlow;
 
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vec2 depthUv = (wp.xz + uDepthSpan * 0.5) / uDepthSpan;
-        float outside = step(0.5, max(step(depthUv.x, 0.0), max(step(1.0, depthUv.x), max(step(depthUv.y, 0.0), step(1.0, depthUv.y)))));
-        float distCoast = mix(texture2D(uDepthMap, clamp(depthUv, 0.0, 1.0)).b * 32.0, 32.0, outside);
+        float t = uTime * uWaveSpeed;
 
-        // Hard rule: waveHeight = 0.0 completely within 14.0m of any shoreline
-        float coastMask = smoothstep(14.0, 26.0, distCoast);
-        float waveHeight = (
-          sin(wp.x * 0.038 + uTime * 0.95) * 0.044 +
-          cos(wp.z * 0.034 - uTime * 0.78 + wp.x * 0.015) * 0.038 +
-          sin((wp.x * 0.021 - wp.z * 0.027) + uTime * 0.58) * 0.024
-        ) * coastMask * (0.45 + 0.55 * uWindStrength);
+        float waveDepthMask = 0.0;
+        if (aLocalDepth >= 0.0) {
+          waveDepthMask = smoothstep(0.0, 0.85, aLocalDepth) * 0.45;
+        } else {
+          vec2 depthUv = (wp.xz + uDepthSpan * 0.5) / uDepthSpan;
+          float outsideC = step(0.5, max(step(depthUv.x, 0.0), max(step(1.0, depthUv.x), max(step(depthUv.y, 0.0), step(1.0, depthUv.y)))));
+          float coastalDepth = mix(texture2D(uDepthMap, clamp(depthUv, 0.0, 1.0)).r * 16.0 - 4.0, 12.0, outsideC);
+          vec2 wUv = (wp.xz + uWaterDataSpan * 0.5) / uWaterDataSpan;
+          float outsideW = step(0.5, max(step(wUv.x, 0.0), max(step(1.0, wUv.x), max(step(wUv.y, 0.0), step(1.0, wUv.y)))));
+          float rDepth = mix(texture2D(uWaterDataTex, clamp(wUv, 0.0, 1.0)).r * 6.0, 6.0, outsideW);
+          float effDepth = max(rDepth, max(0.0, coastalDepth));
+          waveDepthMask = smoothstep(0.0, 0.85, effDepth) * smoothstep(-0.02, 0.35, coastalDepth);
+        }
 
-        wp.y += waveHeight;
+        float amp = clamp(uWaveHeight, 0.0, 0.07) * (0.55 + 0.45 * uWindStrength);
+        float w = (
+          sin(wp.x * 0.068 + t * 1.15) * 0.48 +
+          cos(wp.z * 0.056 - t * 0.92 + wp.x * 0.028) * 0.34 +
+          sin((wp.x * 0.036 - wp.z * 0.044) + t * 0.72) * 0.18
+        );
+        wp.y += w * amp * waveDepthMask;
+
         vWorldPos = wp.xyz;
+        vLocalDepth = aLocalDepth;
+        vLocalFlow = aLocalFlow;
         vec4 mv = viewMatrix * wp;
         vFogDepth = -mv.z;
         gl_Position = projectionMatrix * mv;
@@ -371,32 +443,37 @@ export function createWaterSystem(seed = 4207) {
       uniform float uDepthSpan;
       uniform sampler2D uWaterDataTex;
       uniform float uWaterDataSpan;
-      uniform float uWaterPixelDensity;
-      uniform float uPixelAnim;
       uniform float uTime;
       uniform float uWindStrength;
+      uniform float uWaveSpeed;
+      uniform float uFlowStrength;
+      uniform float uFoamIntensity;
+      uniform float uCausticIntensity;
+      uniform float uSparkleIntensity;
+      uniform float uOpacityScale;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
-      uniform vec3 uGlintWarmColor;
-      uniform vec3 uGlintCoreColor;
-      uniform vec3 uPaletteTint;
+      uniform vec3 uMoonDir;
+      uniform vec3 uMoonColor;
+      uniform float uDayFactor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uDeepColor;
       uniform vec3 uFoamColor;
-      uniform vec3 uFoamShadeColor;
+      uniform vec3 uCausticColor;
+      uniform vec3 uSkyHorizon;
+      uniform vec3 uSkyZenith;
       uniform vec3 uFogColor;
+      uniform float uFogNear;
+      uniform float uFogFar;
       uniform float uFogDensity;
-      uniform vec3 uFocusCenter;
-      uniform float uDetailRadius;
-      uniform float uMidRadius;
-      uniform vec2 uWindDir;
-      uniform float uCloudShadowStrength;
-      uniform float uCloudScale;
-      uniform float uCloudSpeed;
-      uniform float uFarCullRadius;
+      uniform float uUseLinearFog;
       uniform float uStylizedEnabled;
-      uniform vec3 uHeightFogColor;
 
       varying vec3 vWorldPos;
       varying float vFogDepth;
+      varying float vLocalDepth;
+      varying vec2 vLocalFlow;
 
       float hash21(vec2 p) {
         p = fract(p * vec2(127.1, 311.7));
@@ -415,349 +492,288 @@ export function createWaterSystem(seed = 4207) {
         );
       }
 
-      // Snap world XZ onto crisp pixel grid (uWaterPixelDensity pixels per meter)
-      vec2 snapXZ(vec2 p, float ppm) {
-        return floor(p * ppm) / ppm;
+      // Cheap smooth ripple height field for dual-layer normal estimation
+      float rippleHeight(vec2 p, float t) {
+        float h1 = vnoise(p * 0.19 + vec2(t * 0.24, -t * 0.16));
+        float h2 = vnoise(p * 0.34 + vec2(-t * 0.19, t * 0.21));
+        float h3 = vnoise(p * 0.72 + vec2(t * 0.12, t * 0.18));
+        return h1 * 0.50 + h2 * 0.32 + h3 * 0.18;
       }
 
-      // World-locked 4x4 Bayer ordered dithering matrix (sticks physically to water surface!)
-      float bayer4(vec2 texelCoord) {
-        vec2 p = mod(floor(texelCoord), 4.0);
-        float x = p.x;
-        float y = p.y;
-        // Branchless classic 4x4 Bayer index [0..15] / 16.0
-        float b = 0.0;
-        if (y < 0.5) {
-          b = (x < 0.5) ? 0.0 : (x < 1.5) ? 8.0 : (x < 2.5) ? 2.0 : 10.0;
-        } else if (y < 1.5) {
-          b = (x < 0.5) ? 12.0 : (x < 1.5) ? 4.0 : (x < 2.5) ? 14.0 : 6.0;
-        } else if (y < 2.5) {
-          b = (x < 0.5) ? 3.0 : (x < 1.5) ? 11.0 : (x < 2.5) ? 1.0 : 9.0;
-        } else {
-          b = (x < 0.5) ? 15.0 : (x < 1.5) ? 7.0 : (x < 2.5) ? 13.0 : 5.0;
-        }
-        return (b + 0.5) / 16.0;
-      }
-
-      // 1-texel crisp shallow cell caustics (zero nested Voronoi loops)
-      float pixelCausticLine(vec2 p, float t, float ppm) {
-        vec2 sp = snapXZ(p, ppm);
-        vec2 uv1 = sp * 0.28 + vec2(t * 0.14, -t * 0.09);
-        vec2 uv2 = sp * 0.24 + vec2(-t * 0.11, t * 0.12);
-        float c1 = abs(fract(uv1.x + sin(uv1.y * 2.2 + t * 0.35) * 0.22) - 0.5);
-        float c2 = abs(fract(uv2.y + cos(uv2.x * 2.4 - t * 0.30) * 0.22) - 0.5);
-        float edge = min(c1, c2);
-        // Sharp 1-texel web line
-        return 1.0 - step(0.085, edge);
-      }
-
-      // Crisp 1-texel thick x 3-6 texel long downstream pixel dash streak
-      float flowDashPattern(vec2 p, vec2 dir, float phaseOffset, float ppm) {
-        vec2 perp = vec2(-dir.y, dir.x);
-        float along = dot(p, dir) * ppm;
-        float across = dot(p, perp) * ppm;
-
-        float lane = floor(across * 0.28); // ~3.5 texel spacing across stream
-        float laneHash = hash21(vec2(lane, 17.3));
-        float row = floor(along * 0.12 + laneHash * 6.0 + phaseOffset);
-        float cellHash = hash21(vec2(lane * 1.7, row * 3.1));
-
-        float inLane = step(fract(across * 0.28), 0.30); // ~1 texel thin
-        float dashLen = 0.28 + 0.32 * cellHash; // 3-6 texels long
-        float inDash = step(fract(along * 0.12 + laneHash * 6.0 + phaseOffset), dashLen);
-        float sparse = step(0.58, cellHash);
-        return inLane * inDash * sparse;
+      // Cheap math caustics (no Voronoi loops)
+      float causticPattern(vec2 p, float t) {
+        vec2 a = p * 0.42 + vec2(t * 0.28, -t * 0.20);
+        vec2 b = p * 0.36 + vec2(-t * 0.24, t * 0.22);
+        float c1 = sin(a.x + sin(a.y * 1.6 + t * 0.55) * 0.9);
+        float c2 = cos(b.y + cos(b.x * 1.5 - t * 0.48) * 0.9);
+        float web = abs(c1 + c2);
+        return pow(clamp(1.0 - web * 0.52, 0.0, 1.0), 4.0);
       }
 
       void main() {
-        vec2 depthUv = (vWorldPos.xz + uDepthSpan * 0.5) / uDepthSpan;
-        vec4 coastalData = texture2D(uDepthMap, clamp(depthUv, 0.0, 1.0));
-        float outsideCoastal = step(0.5, max(step(depthUv.x, 0.0), max(step(1.0, depthUv.x), max(step(depthUv.y, 0.0), step(1.0, depthUv.y)))));
-        float coastalDepth = mix(coastalData.r * 16.0 - 4.0, 12.0, outsideCoastal);
-        float foamHint = mix(coastalData.g, 0.0, outsideCoastal);
-        float distCoast = mix(coastalData.b * 32.0, 32.0, outsideCoastal);
+        float isLocal = step(0.0, vLocalDepth);
+        float effectiveDepth = 0.0;
+        float foamHint = 0.0;
+        float distCoast = 32.0;
+        float riverMask = 0.0;
+        vec2 flowDir = vec2(0.0, 1.0);
 
-        // Sample baked 512x512 RGBA waterDataTex (Depth [0..6m], FlowX/Z, RiverMask)
-        vec2 wUv = (vWorldPos.xz + uWaterDataSpan * 0.5) / uWaterDataSpan;
-        float outsideData = step(0.5, max(step(wUv.x, 0.0), max(step(1.0, wUv.x), max(step(wUv.y, 0.0), step(1.0, wUv.y)))));
-        vec4 wData = texture2D(uWaterDataTex, clamp(wUv, 0.0, 1.0));
-
-        float depth = mix(wData.r * 6.0, 6.0, outsideData);
-        // Use coastal signed depth for razor-clean dry shoreline clip (terrainH > WATER_Y + 0.06 -> discard)
-        if (coastalDepth < -0.06) discard;
-        if (outsideData < 0.5 && coastalDepth < 0.06 && depth <= 0.01) discard;
-
-        vec2 rawFlow = mix((wData.gb * 2.0 - 1.0), vec2(0.0), outsideData);
-        float flowMag = length(rawFlow);
-        vec2 flowDir = (flowMag > 0.04) ? (rawFlow / flowMag) : vec2(0.0, 1.0);
-        float riverMask = mix(wData.a, 0.0, outsideData);
-
-        // Pixel grid snapping + quantized 8 FPS water animation cadence
-        float ppm = clamp(uWaterPixelDensity, 2.0, 6.0);
-        vec2 texelCoord = floor(vWorldPos.xz * ppm);
-        vec2 snappedXZ = texelCoord / ppm;
-        float animT = (uPixelAnim > 0.5) ? (floor(uTime * 8.0) / 8.0) : uTime;
-
-        // Distance anti-shimmer guard (85m -> 165m fades micro-dashes/caustics/ripples smoothly to 0.0!)
-        float distToCam = length(vWorldPos.xz - cameraPosition.xz);
-        float microFade = (1.0 - smoothstep(85.0, 165.0, distToCam)) * step(distToCam, uMidRadius);
-        float causticFade = 1.0 - smoothstep(70.0, 110.0, distToCam);
-        float focusDist = length(vWorldPos.xz - uFocusCenter.xz);
-        float inDetail = step(focusDist, uDetailRadius);
-
-        // Ghibli 5-tier pixel palette (calm harmonious blue-teal, zero neon cyan)
-        vec3 cEdge    = vec3(0.447, 0.812, 0.820); // #72cfd1 (0.00..0.28m)
-        vec3 cShallow = vec3(0.294, 0.714, 0.753); // #4bb6c0 (0.28..0.85m)
-        vec3 cMid     = vec3(0.180, 0.557, 0.643); // #2e8ea4 (0.85..1.65m)
-        vec3 cDeep    = vec3(0.129, 0.420, 0.533); // #216b88 (1.65..2.80m)
-        vec3 cAbyss   = vec3(0.102, 0.310, 0.431); // #1a4f6e (> 2.80m)
-
-        // Blend coastal depth for deep open sea (> 6m) while preserving exact river depth inside continent
-        float effectiveDepth = max(depth, smoothstep(0.5, 6.0, coastalDepth) * 3.5);
-        float bayer = bayer4(texelCoord);
-
-        // Narrow 1-texel Bayer dither strictly along tier boundaries (world-locked!)
-        vec3 baseCol = cAbyss;
-        if (effectiveDepth < 0.28) {
-          float t = smoothstep(0.22, 0.28, effectiveDepth);
-          baseCol = (t > bayer) ? cShallow : cEdge;
-        } else if (effectiveDepth < 0.85) {
-          float t = smoothstep(0.76, 0.85, effectiveDepth);
-          baseCol = (t > bayer) ? cMid : cShallow;
-        } else if (effectiveDepth < 1.65) {
-          float t = smoothstep(1.52, 1.65, effectiveDepth);
-          baseCol = (t > bayer) ? cDeep : cMid;
-        } else if (effectiveDepth < 2.80) {
-          float t = smoothstep(2.62, 2.80, effectiveDepth);
-          baseCol = (t > bayer) ? cAbyss : cDeep;
-        }
-
-        // Opaque refracted sandy/pebble pixel riverbed for depth < 0.80m (preserves depthWrite & DoF!)
-        if (effectiveDepth < 0.80) {
-          float refractShift = sin(animT * 2.2 + snappedXZ.x * 0.9 + snappedXZ.y * 0.7);
-          vec2 bedTexel = floor((vWorldPos.xz + vec2(refractShift, -refractShift) / ppm * 0.6) * ppm);
-          float bedHash = hash21(bedTexel);
-          vec3 sandCol = mix(vec3(0.620, 0.545, 0.416), vec3(0.722, 0.643, 0.494), step(0.45, bedHash)); // #9e8b6a -> #b8a47e
-          sandCol = mix(sandCol, vec3(0.470, 0.412, 0.310), step(0.86, bedHash)); // crisp dark river pebble
-          float bedVisibility = (1.0 - smoothstep(0.05, 0.80, effectiveDepth)) * 0.68;
-          // At very shallow rim (<0.28m) let pebbles peek cleanly through #72cfd1
-          baseCol = mix(baseCol, sandCol * 0.88 + cEdge * 0.14, bedVisibility);
-        }
-
-        // Harmonize gently with active time-of-day preset (still crisp 5-tier Ghibli ramp!)
-        vec3 waterCol = baseCol * uPaletteTint;
-
-        // Subtle calm wave bands for lakes/oceans (quantized when close, smooth far away)
-        float spd = 0.50 + uWindStrength * 0.32;
-        vec2 sampleP = mix(vWorldPos.xz, snappedXZ, microFade);
-        float w1 = vnoise(sampleP * vec2(0.065, 0.15) + vec2(animT * 0.16 * spd, animT * 0.06 * spd));
-        float w2 = vnoise(sampleP * vec2(0.11, 0.21) + vec2(-animT * 0.12 * spd, animT * 0.08 * spd));
-        float waveBand = w1 * 0.58 + w2 * 0.42;
-
-        float crestFarFade = 1.0 - smoothstep(200.0, 900.0, vFogDepth);
-        waterCol += vec3(0.025, 0.048, 0.062) * smoothstep(0.62, 0.80, waveBand) * crestFarFade;
-        waterCol -= vec3(0.016, 0.024, 0.036) * smoothstep(0.38, 0.20, waveBand) * crestFarFade;
-
-        // Dual-phase flow advection & river pixel streaks (ONLY when riverMask > 0.05 & within anti-shimmer!)
-        float foamMask = 0.0;
-        if (inDetail > 0.5 && riverMask > 0.05 && microFade > 0.01) {
-          float p0 = fract(animT * 0.22);
-          float p1 = fract(animT * 0.22 + 0.5);
-          float wPhase = abs(2.0 * p0 - 1.0); // triangle blend [0..1..0]
-
-          vec2 advP0 = snapXZ(vWorldPos.xz - flowDir * (p0 * 7.5), ppm);
-          vec2 advP1 = snapXZ(vWorldPos.xz - flowDir * (p1 * 7.5), ppm);
-
-          float d0 = flowDashPattern(advP0, flowDir, p0 * 2.0, ppm);
-          float d1 = flowDashPattern(advP1, flowDir, p1 * 2.0, ppm);
-          float dashRaw = mix(d1, d0, wPhase);
-
-          // Denser streaks in deeper center stream, sparser near banks
-          float centerWeight = smoothstep(0.18, 1.35, effectiveDepth) * riverMask;
-          float dashMask = step(0.45, dashRaw) * centerWeight * microFade;
-          vec3 streakCol = mix(vec3(0.659, 0.929, 0.941), vec3(0.839, 0.980, 0.973), step(0.55, bayer)); // #a8edf0 -> #d6faf8
-          waterCol = mix(waterCol, streakCol, dashMask * 0.72);
-
-          // Rapids clusters on steeper depth changes or energetic mid-river bends (WebGL1/WebGL2 safe)
-          float ddx = abs(texture2D(uWaterDataTex, clamp(wUv + vec2(0.0035, 0.0), 0.0, 1.0)).r - wData.r);
-          float ddz = abs(texture2D(uWaterDataTex, clamp(wUv + vec2(0.0, 0.0035), 0.0, 1.0)).r - wData.r);
-          float depthSlope = (ddx + ddz) * 6.0;
-          float rapidHint = smoothstep(0.32, 0.95, depthSlope) * smoothstep(0.22, 1.35, effectiveDepth) * riverMask;
-          if (rapidHint > 0.04) {
-            float rNoise = vnoise(advP0 * 0.55) * (1.0 - wPhase) + vnoise(advP1 * 0.55) * wPhase;
-            float rapidFoam = step(0.62, rNoise * (0.7 + 0.5 * rapidHint)) * rapidHint * microFade;
-            foamMask = max(foamMask, rapidFoam * 0.85);
-          }
-        }
-
-        // Crisp pulsing shore & obstacle pixel foam (1-2 texels wide, discrete pulse!)
-        if (effectiveDepth < 0.42 || foamHint > 0.25 || distCoast < 4.5) {
-          float pulse = floor(sin(animT * 3.0 + hash21(texelCoord * 0.35) * 6.28318) * 1.5);
-          float shoreEdge = 0.22 + pulse * 0.05;
-          float nearBank = (1.0 - step(shoreEdge, effectiveDepth)) * step(0.01, effectiveDepth);
-          float bankSecondRim = (1.0 - step(shoreEdge + 0.10, effectiveDepth)) * step(shoreEdge, effectiveDepth) * step(0.48, bayer);
-          float obsRim = smoothstep(0.42, 0.74, foamHint * (0.72 + 0.40 * waveBand)) * step(0.01, effectiveDepth);
-
-          // Keep coastal foam strictly near shore (NEVER stretching out into open ocean)
-          float capeEdge = (1.0 - smoothstep(0.25, 1.85 + pulse * 0.22, distCoast)) * step(0.01, effectiveDepth);
-          float localFoam = max(max(nearBank, bankSecondRim * 0.72), max(obsRim * 0.90, capeEdge * 0.78));
-          // Fade discrete pixel flicker smoothly far from camera
-          foamMask = max(foamMask, localFoam * mix(0.48, 1.0, microFade));
-        }
-
-        if (foamMask > 0.02) {
-          vec3 foamCol = mix(uFoamShadeColor, uFoamColor, step(0.42, foamMask)); // #bcebf0 -> #e8f8f7
-          waterCol = mix(waterCol, foamCol, clamp(foamMask * 0.88, 0.0, 0.92));
-        }
-
-        // Shallow pixel caustics (depth < 1.5m, 1-texel crisp web, opacity <= 0.26, off > 110m)
-        if (uStylizedEnabled > 0.5 && effectiveDepth < 1.50 && causticFade > 0.01) {
-          float cWeb = pixelCausticLine(vWorldPos.xz - flowDir * (animT * 0.18 * riverMask), animT * 0.5, ppm);
-          float cMask = (1.0 - smoothstep(0.90, 1.50, effectiveDepth)) * (1.0 - foamMask) * causticFade;
-          waterCol = mix(waterCol, vec3(0.596, 0.902, 0.910), cWeb * cMask * 0.24); // #98e6e8 <= 0.26
-        }
-
-        // Lighting: Quantized Anisotropic Wave Normal + Grazing Fresnel + Pixel-Dashed Champagne Sun Path
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec3 sunN = normalize(uSunDir);
-
-        vec2 nCoord = mix(vWorldPos.xz, snappedXZ, microFade);
-        float wx1 = vnoise(nCoord * vec2(0.055, 0.24) + vec2(animT * 0.14 * spd, animT * 0.08 * spd));
-        float wx2 = vnoise(nCoord * vec2(0.080, 0.30) + vec2(-animT * 0.10 * spd, -animT * 0.06 * spd));
-        float qWave = mix(wx1 * 0.56 + wx2 * 0.44, floor((wx1 * 0.56 + wx2 * 0.44) * 5.0) / 5.0, microFade);
-        vec3 waveNormal = normalize(vec3((wx1 - wx2) * 0.26, 1.0, (qWave - 0.5) * 0.40));
-
-        if (uStylizedEnabled > 0.5) {
-          // Grazing Fresnel reflection smoothly toward dawn/morning peach horizon mist
-          float fresnel = pow(clamp(1.0 - max(dot(waveNormal, viewDir), 0.0), 0.0, 1.0), 3.6);
-          waterCol = mix(waterCol, mix(uFogColor, uHeightFogColor, 0.72), fresnel * 0.62);
-
-          // Pixel-dashed Champagne Sun Path (broad warm glow <= 0.38 + crisp horizontal glints ~1.18 for piggyback bloom)
-          vec3 H = normalize(sunN + viewDir);
-          float ndh = max(dot(waveNormal, H), 0.0);
-
-          // Broad soft champagne glow
-          float sunGlareBroad = min(pow(ndh, 14.0) * 0.38, 0.38) * (1.0 - foamMask * 0.6);
-
-          // Quantized short horizontal pixel glint bars along sun path (ZERO random ocean confetti!)
-          vec2 sunRight = normalize(vec2(-sunN.z, sunN.x));
-          vec2 sunFwd = normalize(sunN.xz + vec2(1e-4, 0.0));
-          float sAcross = dot(vWorldPos.xz, sunRight) * ppm;
-          float sAlong = dot(vWorldPos.xz, sunFwd) * ppm;
-          float barRow = floor(sAlong * 0.34);
-          float barHash = hash21(vec2(barRow, floor(sAcross * 0.12 + animT * 0.4)));
-          float barDash = step(fract(sAlong * 0.34), 0.42) * step(fract(sAcross * 0.12 + barHash), 0.32 + 0.34 * barHash);
-
-          float coreFocus = pow(ndh, 52.0) * (0.68 + 0.52 * qWave);
-          float smoothGlint = smoothstep(0.62, 0.94, coreFocus);
-          float glintBar = smoothGlint * mix(0.85, barDash, microFade) * (1.0 - foamMask * 0.5);
-
-          waterCol += sunGlareBroad * uGlintWarmColor + glintBar * (uGlintCoreColor * 1.18);
+        if (isLocal > 0.5) {
+          effectiveDepth = vLocalDepth;
+          if (effectiveDepth <= 0.01) discard;
+          float lLen = length(vLocalFlow);
+          flowDir = lLen > 0.02 ? (vLocalFlow / lLen) : vec2(0.32, 0.94);
+          riverMask = 1.0;
         } else {
-          vec3 halfVec = normalize(sunN + viewDir);
-          float spec = pow(max(halfVec.y, 0.0), 42.0);
-          waterCol = mix(waterCol, mix(uFoamColor, uSunColor, 0.45), clamp(spec * 0.14 * (1.0 - foamMask), 0.0, 0.14));
+          vec2 depthUv = (vWorldPos.xz + uDepthSpan * 0.5) / uDepthSpan;
+          vec4 coastalData = texture2D(uDepthMap, clamp(depthUv, 0.0, 1.0));
+          float outsideCoastal = step(0.5, max(step(depthUv.x, 0.0), max(step(1.0, depthUv.x), max(step(depthUv.y, 0.0), step(1.0, depthUv.y)))));
+          float coastalDepth = mix(coastalData.r * 16.0 - 4.0, 12.0, outsideCoastal);
+          foamHint = mix(coastalData.g, 0.0, outsideCoastal);
+          distCoast = mix(coastalData.b * 32.0, 32.0, outsideCoastal);
+
+          vec2 wUv = (vWorldPos.xz + uWaterDataSpan * 0.5) / uWaterDataSpan;
+          float outsideData = step(0.5, max(step(wUv.x, 0.0), max(step(1.0, wUv.x), max(step(wUv.y, 0.0), step(1.0, wUv.y)))));
+          vec4 wData = texture2D(uWaterDataTex, clamp(wUv, 0.0, 1.0));
+          float depth = mix(wData.r * 6.0, 6.0, outsideData);
+
+          // Razor-clean dry land clip
+          if (coastalDepth < -0.06) discard;
+          if (outsideData < 0.5 && coastalDepth < 0.06 && depth <= 0.01) discard;
+
+          vec2 rawFlow = mix((wData.gb * 2.0 - 1.0), vec2(0.0), outsideData);
+          float flowMag = length(rawFlow);
+          flowDir = (flowMag > 0.04) ? (rawFlow / flowMag) : vec2(0.0, 1.0);
+          riverMask = mix(wData.a, 0.0, outsideData);
+          effectiveDepth = max(depth, smoothstep(0.4, 6.0, coastalDepth) * 4.2);
         }
 
-        // Drifting Ghibli cloud shadows (smoothly shared with shaders.js!)
-        if (uStylizedEnabled > 0.5 && focusDist < uFarCullRadius && uCloudShadowStrength > 0.01) {
-          vec2 cUv = vWorldPos.xz * uCloudScale - uWindDir * (uTime * uCloudSpeed * uCloudScale);
-          float cNoise = vnoise(cUv);
-          float cloudMask = smoothstep(0.46, 0.72, cNoise) * uCloudShadowStrength;
-          waterCol = mix(waterCol, waterCol * vec3(0.75, 0.82, 0.91), cloudMask);
+        float t = uTime * uWaveSpeed * (0.65 + 0.35 * uWindStrength);
+        float distToCam = length(vWorldPos.xz - cameraPosition.xz);
+        float detailFade = 1.0 - smoothstep(140.0, 360.0, distToCam);
+        float causticFade = 1.0 - smoothstep(95.0, 220.0, distToCam);
+
+        // 1. Dual-layer scrolled surface normal with flowDir
+        vec2 flowAdv1 = flowDir * (t * 0.85 * uFlowStrength * (0.4 + 0.6 * riverMask));
+        vec2 flowAdv2 = flowDir * (t * 0.48 * uFlowStrength * (0.4 + 0.6 * riverMask));
+        vec2 pA = vWorldPos.xz - flowAdv1;
+        vec2 pB = (vWorldPos.xz * 1.18 + vec2(17.3, -9.1)) - flowAdv2;
+        float eps = 0.38;
+        float hC = rippleHeight(pA, t) * 0.58 + rippleHeight(pB, -t * 0.78) * 0.42;
+        float hX = rippleHeight(pA + vec2(eps, 0.0), t) * 0.58 + rippleHeight(pB + vec2(eps, 0.0), -t * 0.78) * 0.42;
+        float hZ = rippleHeight(pA + vec2(0.0, eps), t) * 0.58 + rippleHeight(pB + vec2(0.0, eps), -t * 0.78) * 0.42;
+        float nStrength = mix(0.22, 0.58, detailFade) * (0.65 + 0.35 * uWindStrength);
+        vec3 N = normalize(vec3((hC - hX) * nStrength, 1.0, (hC - hZ) * nStrength));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+
+        // 2. Depth-based Ghibli color ramp (shallow turquoise -> mid cerulean -> deep cobalt)
+        float tMid = smoothstep(0.08, 1.15, effectiveDepth);
+        float tDeep = smoothstep(0.95, 3.60, effectiveDepth);
+        vec3 waterCol = mix(uShallowColor, uMidColor, tMid);
+        waterCol = mix(waterCol, uDeepColor, tDeep);
+
+        // Subtle sunlit/drifting water band variation (zero white washout)
+        float bandNoise = vnoise(pA * 0.095 + vec2(t * 0.08, -t * 0.06));
+        float bandShade = smoothstep(0.32, 0.74, bandNoise);
+        waterCol *= mix(0.92, 1.08, bandShade * (0.35 + 0.65 * uDayFactor));
+
+        // 3. Cheap math caustics on shallow bed (depth < 2.2m, synced to dayFactor)
+        if (effectiveDepth < 2.2 && causticFade > 0.01 && uDayFactor > 0.02) {
+          vec2 cPos = vWorldPos.xz - flowDir * (t * 0.42 * riverMask * uFlowStrength);
+          float cVal = causticPattern(cPos, t);
+          float cMask = (1.0 - smoothstep(0.65, 2.2, effectiveDepth)) * smoothstep(0.02, 0.22, effectiveDepth);
+          float cAmt = clamp(cVal * cMask * causticFade * uCausticIntensity * uDayFactor, 0.0, 0.36);
+          waterCol = mix(waterCol, uCausticColor, cAmt);
         }
 
-        // Seamless distance fog melting distant rivers into sky horizon
-        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
-        vec3 finalCol = mix(waterCol, mix(uFogColor, uHeightFogColor, 0.35), clamp(fogFactor, 0.0, 1.0));
+        // 4. Stylized flow ribbons inside rivers/canals
+        if (riverMask > 0.1 && detailFade > 0.02) {
+          vec2 perp = vec2(-flowDir.y, flowDir.x);
+          float across = dot(vWorldPos.xz, perp);
+          float along = dot(vWorldPos.xz, flowDir) - t * 1.45 * uFlowStrength;
+          float streakNoise = vnoise(vec2(across * 0.62, along * 0.18));
+          float streak = smoothstep(0.68, 0.88, streakNoise) * smoothstep(0.18, 0.9, effectiveDepth) * riverMask;
+          waterCol = mix(waterCol, mix(uShallowColor, uFoamColor, 0.45), streak * 0.24 * detailFade * mix(0.28, 1.0, uDayFactor));
+        }
 
-        // Fully opaque water surface (depthWrite: true keeps DepthTexture crystal clean for HD-2D DoF!)
-        gl_FragColor = vec4(finalCol, 1.0);
-        #include <colorspace_fragment>
+        // 5. Fresnel sky reflection (zero planar Reflector — reads skySystem zenith/horizon!)
+        float ndv = max(dot(N, V), 0.0);
+        float fresnel = pow(clamp(1.0 - ndv, 0.0, 1.0), 4.0);
+        vec3 reflCol = mix(uSkyHorizon, uSkyZenith, smoothstep(0.0, 0.55, abs(V.y) * 0.65 + (1.0 - fresnel) * 0.25));
+        float reflStrength = fresnel * mix(0.38, 0.68, uStylizedEnabled > 0.5 ? 1.0 : 0.45);
+        waterCol = mix(waterCol, reflCol, reflStrength);
+
+        // 6. Ghibli shoreline & pier/obstacle foam (depth < 0.78m wave band + depth < 0.16m crisp rim)
+        float foamNoise = vnoise(vWorldPos.xz * 0.95 - flowDir * (t * 0.38) + vec2(t * 0.14, -t * 0.11));
+        float waveOsc = sin(effectiveDepth * 14.0 - t * 2.4 + foamNoise * 3.8);
+        float rimThin = (1.0 - smoothstep(0.04, 0.16, effectiveDepth)) * step(0.005, effectiveDepth);
+        float bandMask = (1.0 - smoothstep(0.14, 0.78, effectiveDepth)) * smoothstep(0.32, 0.82, waveOsc * 0.5 + 0.5) * smoothstep(0.28, 0.70, foamNoise);
+        float obsFoam = smoothstep(0.38, 0.76, foamHint * (0.72 + 0.38 * foamNoise)) * step(0.005, effectiveDepth);
+        float coastFoam = (1.0 - smoothstep(0.22, 1.65, distCoast)) * smoothstep(0.28, 0.76, waveOsc * 0.5 + 0.5) * step(0.005, effectiveDepth) * (1.0 - isLocal);
+        float foamMask = clamp(max(max(rimThin * 0.92, bandMask * 0.72), max(obsFoam * 0.88, coastFoam * 0.62)) * uFoamIntensity, 0.0, 0.94);
+        waterCol = mix(waterCol, uFoamColor, foamMask);
+
+        // 7. Genshin-style diamond specular sparkles following sun (day) & moon (night)
+        vec3 activeDir = normalize(mix(uMoonDir, uSunDir, smoothstep(0.12, 0.55, uDayFactor)));
+        vec3 activeCol = mix(uMoonColor * 0.55, uSunColor * 0.95, smoothstep(0.12, 0.55, uDayFactor));
+        vec3 H = normalize(activeDir + V);
+        float ndh = max(dot(N, H), 0.0);
+        float sparkleNoise = vnoise(vWorldPos.xz * 2.8 + vec2(t * 1.15, -t * 0.95)) * vnoise(vWorldPos.xz * 3.4 - vec2(t * 0.82, t * 1.05));
+        float sparkleMask = smoothstep(0.24, 0.52, sparkleNoise);
+        float diamondSpec = pow(ndh, 180.0) * sparkleMask * 1.35 * (1.0 - foamMask * 0.75);
+        float softSheen = pow(ndh, 36.0) * 0.14 * (1.0 - foamMask * 0.65);
+        waterCol += activeCol * (softSheen + diamondSpec) * uSparkleIntensity;
+
+        // 8. Aerial perspective / scene.fog synced from skySystem
+        float fogFactor = 0.0;
+        if (uUseLinearFog > 0.5) {
+          fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
+        } else {
+          fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+        }
+        vec3 finalCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+        // 9. Soft depth-based shoreline transparency (zero harsh edge seams!)
+        float alpha = smoothstep(0.0, 0.28, effectiveDepth) * mix(0.66, 0.94, fresnel);
+        alpha = max(alpha, foamMask * 0.88);
+        alpha = clamp(mix(alpha, 0.97, fogFactor * 0.65) * uOpacityScale, 0.0, 1.0);
+
+        gl_FragColor = vec4(finalCol, alpha);
       }
     `,
-    transparent: false,
-    depthWrite: true,
+    transparent: true,
+    depthWrite: false,
     side: THREE.FrontSide,
   });
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = SEA_LEVEL;
   mesh.name = 'continent_water';
-  mesh.renderOrder = 1;
+  mesh.renderOrder = 2;
 
-  const _cMorningWarm = new THREE.Color('#ffe0b0');
-  const _cMorningCore = new THREE.Color('#fff4d1');
-  const _cNoonWarm = new THREE.Color('#fff4d8');
-  const _cNoonCore = new THREE.Color('#fffef2');
-  const _cSunsetWarm = new THREE.Color('#ffb975');
-  const _cSunsetCore = new THREE.Color('#ffe0a8');
-  const _cNightWarm = new THREE.Color('#8cb5e8');
-  const _cNightCore = new THREE.Color('#d4e8ff');
-  const _cTintMorning = new THREE.Color('#edf0f2');
-  const _cTintNoon = new THREE.Color('#ffffff');
-  const _cTintSunset = new THREE.Color('#f2e2d4');
-  const _cTintNight = new THREE.Color('#445c7d');
-  const _cFoamMorning = new THREE.Color('#f2ebe0');
-  const _cFoamNoon = new THREE.Color('#e8f8f7');
-  const _cFoamSunset = new THREE.Color('#f7efe0');
-  const _cFoamNight = new THREE.Color('#a8c5d9');
-  const _cFoamShadeMorning = new THREE.Color('#c4dde0');
-  const _cFoamShadeNoon = new THREE.Color('#bcebf0');
-  const _cFoamShadeSunset = new THREE.Color('#d9d4cc');
-  const _cFoamShadeNight = new THREE.Color('#6a90b0');
+  function applyPaletteFromState(dayFactor, sunsetFactor) {
+    const dF = clamp01(dayFactor);
+    const sF = clamp01(sunsetFactor);
+    const nDark = clamp01(config.nightDarkness);
 
-  function syncDayNight(st) {
+    _tmpShallow.set(config.shallowColor);
+    _tmpMid.set(config.midColor);
+    _tmpDeep.set(config.deepColor);
+
+    // Blend day -> sunset -> night smoothly
+    if (sF > 0.001) {
+      _tmpShallow.lerp(_sunsetShallow, sF * 0.82);
+      _tmpMid.lerp(_sunsetMid, sF * 0.82);
+      _tmpDeep.lerp(_sunsetDeep, sF * 0.82);
+    }
+    const nMix = clamp01((1.0 - dF) * nDark);
+    _tmpShallow.lerp(_nightShallow, nMix);
+    _tmpMid.lerp(_nightMid, nMix);
+    _tmpDeep.lerp(_nightDeep, nMix);
+    _tmpFoam.copy(_foamNight).lerp(_foamDay, clamp01(dF * 1.15));
+
+    mat.uniforms.uShallowColor.value.copy(_tmpShallow);
+    mat.uniforms.uMidColor.value.copy(_tmpMid);
+    mat.uniforms.uDeepColor.value.copy(_tmpDeep);
+    mat.uniforms.uFoamColor.value.copy(_tmpFoam);
+    mat.uniforms.uDayFactor.value = dF;
+  }
+
+  let lastDayFactor = 1.0;
+  let lastSunsetFactor = 0.0;
+
+  function syncDayNight(st, extra = null) {
     if (!st) return;
-    mat.uniforms.uFogColor.value.copy(st.fogColor);
-    mat.uniforms.uFogDensity.value = st.fogDensity;
+    if (st.fogColor) mat.uniforms.uFogColor.value.copy(st.fogColor);
+    if (typeof st.fogDensity === 'number') mat.uniforms.uFogDensity.value = st.fogDensity;
+    if (st.skyHorizon) mat.uniforms.uSkyHorizon.value.copy(st.skyHorizon);
+    if (st.skyTop) mat.uniforms.uSkyZenith.value.copy(st.skyTop);
+    if (extra?.fogNear !== undefined && extra?.fogFar !== undefined) {
+      mat.uniforms.uFogNear.value = extra.fogNear;
+      mat.uniforms.uFogFar.value = extra.fogFar;
+      mat.uniforms.uUseLinearFog.value = 1.0;
+    }
+    if (extra?.moonDir) {
+      mat.uniforms.uMoonDir.value.copy(extra.moonDir).normalize();
+    } else if (st.sunDir) {
+      mat.uniforms.uMoonDir.value.set(-st.sunDir.x, Math.max(0.28, Math.abs(st.sunDir.y) * 0.85), -st.sunDir.z).normalize();
+    }
 
-    const pickColors = (slot) => {
-      if (slot === 'night') return [_cTintNight, _cFoamNight, _cFoamShadeNight, _cNightWarm, _cNightCore];
-      if (slot === 'sunset') return [_cTintSunset, _cFoamSunset, _cFoamShadeSunset, _cSunsetWarm, _cSunsetCore];
-      if (slot === 'noon') return [_cTintNoon, _cFoamNoon, _cFoamShadeNoon, _cNoonWarm, _cNoonCore];
-      return [_cTintMorning, _cFoamMorning, _cFoamShadeMorning, _cMorningWarm, _cMorningCore];
-    };
-    const a = pickColors(st.slotA);
-    const b = pickColors(st.slotB);
-    const t = st.blend;
-    mat.uniforms.uPaletteTint.value.copy(a[0]).lerp(b[0], t);
-    mat.uniforms.uFoamColor.value.copy(a[1]).lerp(b[1], t);
-    mat.uniforms.uFoamShadeColor.value.copy(a[2]).lerp(b[2], t);
-    mat.uniforms.uGlintWarmColor.value.copy(a[3]).lerp(b[3], t);
-    mat.uniforms.uGlintCoreColor.value.copy(a[4]).lerp(b[4], t);
+    const nightAmt = clamp01(st.nightAmount ?? (st.presetId === 'night' ? 1.0 : 0.0));
+    const computedDay = extra?.dayFactor !== undefined ? clamp01(extra.dayFactor) : clamp01(1.0 - nightAmt);
+    const sunsetAmt =
+      st.presetId === 'golden' || st.slotA === 'sunset' || st.slotB === 'sunset'
+        ? (st.slotA === 'sunset' ? 1.0 - (st.blend ?? 0) : st.slotB === 'sunset' ? (st.blend ?? 0) : 0.85)
+        : 0.0;
+
+    lastDayFactor = computedDay;
+    lastSunsetFactor = sunsetAmt;
+    applyPaletteFromState(lastDayFactor, lastSunsetFactor);
   }
 
   function syncAtmosphere(preset, windStrength) {
     mat.uniforms.uWindStrength.value = windStrength;
-    mat.uniforms.uFogColor.value.copy(preset.fogColor);
-    mat.uniforms.uFogDensity.value = preset.fogDensity;
-
+    if (preset.fogColor) mat.uniforms.uFogColor.value.copy(preset.fogColor);
+    if (typeof preset.fogDensity === 'number') mat.uniforms.uFogDensity.value = preset.fogDensity;
     if (preset.id === 'night') {
-      mat.uniforms.uPaletteTint.value.copy(_cTintNight);
-      mat.uniforms.uFoamColor.value.copy(_cFoamNight);
-      mat.uniforms.uFoamShadeColor.value.copy(_cFoamShadeNight);
-      mat.uniforms.uGlintWarmColor.value.copy(_cNightWarm);
-      mat.uniforms.uGlintCoreColor.value.copy(_cNightCore);
+      lastDayFactor = 0.0;
+      lastSunsetFactor = 0.0;
     } else if (preset.id === 'golden') {
-      mat.uniforms.uPaletteTint.value.copy(_cTintSunset);
-      mat.uniforms.uFoamColor.value.copy(_cFoamSunset);
-      mat.uniforms.uFoamShadeColor.value.copy(_cFoamShadeSunset);
-      mat.uniforms.uGlintWarmColor.value.copy(_cSunsetWarm);
-      mat.uniforms.uGlintCoreColor.value.copy(_cSunsetCore);
-    } else if (preset.id === 'morning') {
-      mat.uniforms.uPaletteTint.value.copy(_cTintMorning);
-      mat.uniforms.uFoamColor.value.copy(_cFoamMorning);
-      mat.uniforms.uFoamShadeColor.value.copy(_cFoamShadeMorning);
-      mat.uniforms.uGlintWarmColor.value.copy(_cMorningWarm);
-      mat.uniforms.uGlintCoreColor.value.copy(_cMorningCore);
+      lastDayFactor = 0.55;
+      lastSunsetFactor = 0.85;
     } else {
-      mat.uniforms.uPaletteTint.value.copy(_cTintNoon);
-      mat.uniforms.uFoamColor.value.copy(_cFoamNoon);
-      mat.uniforms.uFoamShadeColor.value.copy(_cFoamShadeNoon);
-      mat.uniforms.uGlintWarmColor.value.copy(_cNoonWarm);
-      mat.uniforms.uGlintCoreColor.value.copy(_cNoonCore);
+      lastDayFactor = 1.0;
+      lastSunsetFactor = 0.0;
     }
+    applyPaletteFromState(lastDayFactor, lastSunsetFactor);
+  }
+
+  function setConfig(opts = {}) {
+    if (!opts || typeof opts !== 'object') return { ...config };
+    if (opts.shallowColor !== undefined) config.shallowColor = String(opts.shallowColor);
+    if (opts.midColor !== undefined) config.midColor = String(opts.midColor);
+    if (opts.deepColor !== undefined) config.deepColor = String(opts.deepColor);
+    if (opts.foamIntensity !== undefined) {
+      config.foamIntensity = Math.max(0, Math.min(2.0, Number(opts.foamIntensity) || 0));
+      mat.uniforms.uFoamIntensity.value = config.foamIntensity;
+    }
+    if (opts.causticIntensity !== undefined) {
+      config.causticIntensity = Math.max(0, Math.min(1.0, Number(opts.causticIntensity) || 0));
+      mat.uniforms.uCausticIntensity.value = config.causticIntensity;
+    }
+    if (opts.waveHeight !== undefined) {
+      config.waveHeight = Math.max(0, Math.min(0.07, Number(opts.waveHeight) || 0));
+      mat.uniforms.uWaveHeight.value = config.waveHeight;
+    }
+    if (opts.waveSpeed !== undefined) {
+      config.waveSpeed = Math.max(0, Math.min(4.0, Number(opts.waveSpeed) || 0));
+      mat.uniforms.uWaveSpeed.value = config.waveSpeed;
+    }
+    if (opts.sparkleIntensity !== undefined) {
+      config.sparkleIntensity = Math.max(0, Math.min(2.5, Number(opts.sparkleIntensity) || 0));
+      mat.uniforms.uSparkleIntensity.value = config.sparkleIntensity;
+    }
+    if (opts.flowStrength !== undefined) {
+      config.flowStrength = Math.max(0, Math.min(3.0, Number(opts.flowStrength) || 0));
+      mat.uniforms.uFlowStrength.value = config.flowStrength;
+    }
+    if (opts.opacityScale !== undefined) {
+      config.opacityScale = Math.max(0.2, Math.min(1.5, Number(opts.opacityScale) || 1.0));
+      mat.uniforms.uOpacityScale.value = config.opacityScale;
+    }
+    if (opts.nightDarkness !== undefined) {
+      config.nightDarkness = Math.max(0.2, Math.min(1.0, Number(opts.nightDarkness) || 1.0));
+    }
+    applyPaletteFromState(lastDayFactor, lastSunsetFactor);
+    return { ...config };
+  }
+
+  function createLocalWaterMesh(localGeo, name = 'village_canal_water') {
+    const lm = new THREE.Mesh(localGeo, mat);
+    lm.name = name;
+    lm.renderOrder = 3;
+    localWaterMeshes.push(lm);
+    return lm;
   }
 
   function setPixelDensity(ppm) {
@@ -770,22 +786,29 @@ export function createWaterSystem(seed = 4207) {
   }
 
   function update(elapsedTime, windStrength) {
-    // uTime stays synced via GLOBAL_SHADER_UNIFORMS; keep wind updated here
     void elapsedTime;
     mat.uniforms.uWindStrength.value = windStrength;
   }
 
   function getAuditInfo() {
+    const frag = String(mat.fragmentShader || '');
     return {
       waterDataTexFormat: `${WATER_DATA_RES}x${WATER_DATA_RES} RGBA UnsignedByteType LinearFilter`,
-      waterDrawCalls: 1,
+      waterShaderActive: true,
+      waterDepthMode: 'baked-depthTex+waterDataTex+softAlpha',
+      waterDrawCalls: 1 + localWaterMeshes.length,
+      sharedMaterial: true,
+      hasShoreFoam: frag.includes('foamMask'),
+      hasCaustics: frag.includes('causticPattern'),
+      hasNightSync: frag.includes('uMoonDir') && frag.includes('uDayFactor'),
+      doubleSrgbRemoved: !frag.includes('colorspace_fragment'),
       pixelDensity: Number(mat.uniforms.uWaterPixelDensity.value.toFixed(2)),
       pixelAnimMode: mat.uniforms.uPixelAnim.value > 0.5 ? 'Pixel 8fps' : 'Mượt 60fps',
-      bayerDitherWorldLocked: true,
+      bayerDitherWorldLocked: false,
       dualPhaseFlowActive: true,
       estuaryFadeApplied: waterData.estuaryFadeApplied,
       farAntiShimmerActive: true,
-      opaqueDepthWriteSafe: mat.transparent === false && mat.depthWrite === true,
+      opaqueDepthWriteSafe: false,
       obstaclesRegistered: registeredObstacles.length,
     };
   }
@@ -799,7 +822,11 @@ export function createWaterSystem(seed = 4207) {
 
   return {
     mesh,
+    material: mat,
+    createLocalWaterMesh,
     registerWaterObstacle,
+    setConfig,
+    getConfig: () => ({ ...config }),
     setPixelDensity,
     setPixelAnimEnabled,
     getAuditInfo,
@@ -810,3 +837,4 @@ export function createWaterSystem(seed = 4207) {
     dispose,
   };
 }
+

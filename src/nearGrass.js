@@ -343,9 +343,35 @@ export function createNearGrassSystem(seed = 4207) {
   const tmpColor = new THREE.Color();
   const tmpNormal = new THREE.Vector3();
   const lastCenter = new THREE.Vector2(99999, 99999);
+  const targetCenter = new THREE.Vector2(99999, 99999);
 
   let activeGrass = 0;
   let activeFlowers = 0;
+  let pendingGrassIdx = 0;
+  let pendingGrassAttempts = 0;
+  let pendingFlowerIdx = 0;
+  let pendingFlowerAttempts = 0;
+  let rebuildActive = false;
+  let grassQx = 0;
+  let grassQz = 0;
+  let systemEnabled = true;
+
+  const GRASS_STEP_THRESHOLD = 6.0;
+  const GRASS_BUDGET_PER_FRAME = 140;
+  const FLOWER_BUDGET_PER_FRAME = 32;
+  const MAX_GRASS_ATTEMPTS = GRASS_COUNT * 2.2;
+  const MAX_FLOWER_ATTEMPTS = FLOWER_COUNT * 4.0;
+
+  function uploadPrefix(attr, itemCount) {
+    if (!attr || itemCount <= 0) return;
+    if (typeof attr.clearUpdateRanges === 'function' && typeof attr.addUpdateRange === 'function') {
+      attr.clearUpdateRanges();
+      if (itemCount < attr.count) {
+        attr.addUpdateRange(0, itemCount * attr.itemSize);
+      }
+    }
+    attr.needsUpdate = true;
+  }
 
   function canGrowAt(wx, wz) {
     const h = getTerrainHeight(wx, wz, seed);
@@ -365,99 +391,130 @@ export function createNearGrassSystem(seed = 4207) {
     return h;
   }
 
-  function rebuildAround(cx, cz) {
-    lastCenter.set(cx, cz);
-
-    // Quantize origin to 2m grid so tufts feel anchored to the world as camera moves!
-    const qx = Math.floor(cx / 2) * 2;
-    const qz = Math.floor(cz / 2) * 2;
-
-    let gIdx = 0;
-    let attempts = 0;
-    const maxAttempts = GRASS_COUNT * 2.2;
-    while (gIdx < GRASS_COUNT && attempts < maxAttempts) {
-      attempts++;
-      const s1 = seededHash(attempts * 1.37 + qx * 0.13);
-      const s2 = seededHash(attempts * 2.71 + qz * 0.17);
+  function stepRebuildSlice(grassBudget, flowerBudget) {
+    let gDirty = false;
+    let gOps = 0;
+    while (pendingGrassIdx < GRASS_COUNT && pendingGrassAttempts < MAX_GRASS_ATTEMPTS && gOps < grassBudget) {
+      pendingGrassAttempts++;
+      gOps++;
+      const s1 = seededHash(pendingGrassAttempts * 1.37 + grassQx * 0.13);
+      const s2 = seededHash(pendingGrassAttempts * 2.71 + grassQz * 0.17);
       const r = Math.sqrt(s1) * CARPET_RADIUS;
       const a = s2 * Math.PI * 2;
-      const wx = qx + Math.cos(a) * r;
-      const wz = qz + Math.sin(a) * r;
+      const wx = grassQx + Math.cos(a) * r;
+      const wz = grassQz + Math.sin(a) * r;
 
       const wy = canGrowAt(wx, wz);
       if (wy < -100) continue;
 
-      const sc = 0.72 + seededHash(attempts * 5.3) * 0.82;
+      const sc = 0.72 + seededHash(pendingGrassAttempts * 5.3) * 0.82;
       dummy.position.set(wx, wy - 0.04, wz);
-      dummy.rotation.set(0, seededHash(attempts * 7.1) * Math.PI * 2, 0);
-      dummy.scale.set(sc, sc * (0.85 + seededHash(attempts * 3.9) * 0.45), sc);
+      dummy.rotation.set(0, seededHash(pendingGrassAttempts * 7.1) * Math.PI * 2, 0);
+      dummy.scale.set(sc, sc * (0.85 + seededHash(pendingGrassAttempts * 3.9) * 0.45), sc);
       dummy.updateMatrix();
-      grassIM.setMatrixAt(gIdx, dummy.matrix);
+      grassIM.setMatrixAt(pendingGrassIdx, dummy.matrix);
 
-      // Subtle meadow hue modulation (fresh yellow-green vs rich emerald)
-      const tint = seededHash(attempts * 11.7);
+      const tint = seededHash(pendingGrassAttempts * 11.7);
       tmpColor.setRGB(0.88 + tint * 0.24, 0.94 + tint * 0.12, 0.82 + (1 - tint) * 0.16);
-      grassIM.setColorAt(gIdx, tmpColor);
-      gIdx++;
+      grassIM.setColorAt(pendingGrassIdx, tmpColor);
+      pendingGrassIdx++;
+      gDirty = true;
     }
-    grassIM.count = gIdx;
-    grassIM.instanceMatrix.needsUpdate = true;
-    if (grassIM.instanceColor) grassIM.instanceColor.needsUpdate = true;
-    activeGrass = gIdx;
 
-    // Clustered white & bright crimson wildflowers
-    let fIdx = 0;
-    attempts = 0;
-    const maxFlAttempts = FLOWER_COUNT * 4;
-    while (fIdx < FLOWER_COUNT && attempts < maxFlAttempts) {
-      attempts++;
-      const s1 = seededHash(attempts * 3.19 + qx * 0.19 + 41);
-      const s2 = seededHash(attempts * 4.43 + qz * 0.23 + 73);
+    if (gDirty) {
+      grassIM.count = pendingGrassIdx;
+      uploadPrefix(grassIM.instanceMatrix, pendingGrassIdx);
+      if (grassIM.instanceColor) uploadPrefix(grassIM.instanceColor, pendingGrassIdx);
+      activeGrass = pendingGrassIdx;
+    }
+
+    let fDirty = false;
+    let fOps = 0;
+    while (pendingFlowerIdx < FLOWER_COUNT && pendingFlowerAttempts < MAX_FLOWER_ATTEMPTS && fOps < flowerBudget) {
+      pendingFlowerAttempts++;
+      fOps++;
+      const s1 = seededHash(pendingFlowerAttempts * 3.19 + grassQx * 0.19 + 41);
+      const s2 = seededHash(pendingFlowerAttempts * 4.43 + grassQz * 0.23 + 73);
       const r = Math.sqrt(s1) * (CARPET_RADIUS - 1.5);
       const a = s2 * Math.PI * 2;
-      const wx = qx + Math.cos(a) * r;
-      const wz = qz + Math.sin(a) * r;
+      const wx = grassQx + Math.cos(a) * r;
+      const wz = grassQz + Math.sin(a) * r;
 
       if (clusterNoise(wx, wz) < 0.08) continue;
       const wy = canGrowAt(wx, wz);
       if (wy < -100) continue;
 
-      const sc = 0.68 + seededHash(attempts * 6.7) * 0.56;
+      const sc = 0.68 + seededHash(pendingFlowerAttempts * 6.7) * 0.56;
       dummy.position.set(wx, wy - 0.02, wz);
-      dummy.rotation.set(0, seededHash(attempts * 9.3) * Math.PI * 2, 0);
+      dummy.rotation.set(0, seededHash(pendingFlowerAttempts * 9.3) * Math.PI * 2, 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
-      flowerIM.setMatrixAt(fIdx, dummy.matrix);
+      flowerIM.setMatrixAt(pendingFlowerIdx, dummy.matrix);
 
-      const pick = seededHash(attempts * 13.1 + Math.floor(wx * 0.2));
+      const pick = seededHash(pendingFlowerAttempts * 13.1 + Math.floor(wx * 0.2));
       if (pick < 0.55) {
-        tmpColor.set('#fffdf2'); // bright sunlit white daisies
+        tmpColor.set('#fffdf2');
       } else if (pick < 0.86) {
-        tmpColor.set('#f04a42'); // crisp red poppies
+        tmpColor.set('#f04a42');
       } else {
-        tmpColor.set('#ffe478'); // warm buttercups
+        tmpColor.set('#ffe478');
       }
-      flowerIM.setColorAt(fIdx, tmpColor);
-      fIdx++;
+      flowerIM.setColorAt(pendingFlowerIdx, tmpColor);
+      pendingFlowerIdx++;
+      fDirty = true;
     }
-    flowerIM.count = fIdx;
-    flowerIM.instanceMatrix.needsUpdate = true;
-    if (flowerIM.instanceColor) flowerIM.instanceColor.needsUpdate = true;
-    activeFlowers = fIdx;
+
+    if (fDirty) {
+      flowerIM.count = pendingFlowerIdx;
+      uploadPrefix(flowerIM.instanceMatrix, pendingFlowerIdx);
+      if (flowerIM.instanceColor) uploadPrefix(flowerIM.instanceColor, pendingFlowerIdx);
+      activeFlowers = pendingFlowerIdx;
+    }
+
+    const grassDone = pendingGrassIdx >= GRASS_COUNT || pendingGrassAttempts >= MAX_GRASS_ATTEMPTS;
+    const flowerDone = pendingFlowerIdx >= FLOWER_COUNT || pendingFlowerAttempts >= MAX_FLOWER_ATTEMPTS;
+    if (grassDone && flowerDone) {
+      rebuildActive = false;
+    }
   }
 
-  function update(focusCenter) {
-    if (!focusCenter) return;
-    if (Math.hypot(focusCenter.x - lastCenter.x, focusCenter.z - lastCenter.y) > 3.5) {
-      rebuildAround(focusCenter.x, focusCenter.z);
+  function startRebuildAround(cx, cz, immediate = false) {
+    lastCenter.set(cx, cz);
+    targetCenter.set(cx, cz);
+    grassQx = Math.floor(cx / 2) * 2;
+    grassQz = Math.floor(cz / 2) * 2;
+    pendingGrassIdx = 0;
+    pendingGrassAttempts = 0;
+    pendingFlowerIdx = 0;
+    pendingFlowerAttempts = 0;
+    rebuildActive = true;
+    if (immediate) {
+      stepRebuildSlice(MAX_GRASS_ATTEMPTS, MAX_FLOWER_ATTEMPTS);
+    } else {
+      stepRebuildSlice(GRASS_BUDGET_PER_FRAME, FLOWER_BUDGET_PER_FRAME);
     }
+  }
+
+  function update(focusCenter, immediate = false) {
+    if (!systemEnabled || !group.visible || !focusCenter) return;
+    const dist = Math.hypot(focusCenter.x - lastCenter.x, focusCenter.z - lastCenter.y);
+    if (immediate || dist > GRASS_STEP_THRESHOLD) {
+      startRebuildAround(focusCenter.x, focusCenter.z, immediate || lastCenter.x > 9000);
+    } else if (rebuildActive) {
+      stepRebuildSlice(GRASS_BUDGET_PER_FRAME, FLOWER_BUDGET_PER_FRAME);
+    }
+  }
+
+  function setEnabled(enabled) {
+    systemEnabled = Boolean(enabled);
+    group.visible = systemEnabled;
   }
 
   function getStats() {
     return {
       grassCount: activeGrass,
       flowerCount: activeFlowers,
-      drawCalls: (activeGrass > 0 ? 1 : 0) + (activeFlowers > 0 ? 1 : 0),
+      drawCalls: systemEnabled ? ((activeGrass > 0 ? 1 : 0) + (activeFlowers > 0 ? 1 : 0)) : 0,
     };
   }
 
@@ -470,5 +527,5 @@ export function createNearGrassSystem(seed = 4207) {
     flowerTex.dispose();
   }
 
-  return { group, update, getStats, dispose };
+  return { group, update, setEnabled, getStats, dispose };
 }

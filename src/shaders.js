@@ -457,7 +457,7 @@ export function applyStylizedShader(material, opts = {}) {
         #ifdef USE_MAP
           vec4 _rkSample = texture2D( map, vMapUv );
           float _rkLum = dot( _rkSample.rgb, vec3( 0.299, 0.587, 0.114 ) );
-          float _rkLifted = clamp( _rkLum * 1.12 + 0.18, 0.22, 1.0 );
+          float _rkLifted = clamp( _rkLum * 0.98 + 0.05, 0.16, 0.94 );
           diffuseColor.rgb *= vec3( _rkLifted );
           diffuseColor.a *= _rkSample.a;
         #endif
@@ -496,37 +496,41 @@ export function applyStylizedShader(material, opts = {}) {
                  vec3 _lcRamp = mix(uColorCore, uColorMid, smoothstep(0.14, 0.56, _lcLightMix));
                  _lcRamp = mix(_lcRamp, uColorTip, smoothstep(0.56, 0.94, _lcLightMix));
                  float _lcTexLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-                 float _lcDetail = mix(0.76, 1.18, clamp((_lcTexLum - 0.18) / 0.72, 0.0, 1.0));
+                 float _lcDetail = mix(0.70, 1.08, clamp((_lcTexLum - 0.18) / 0.72, 0.0, 1.0));
                  vec3 _lcBase = _lcRamp * _lcDetail;
-                 float _lcEnv = 0.78 + 0.34 * max(_lcNdl * 0.5 + 0.5, 0.0);
-                 vec3 _lcShadowMul = mix(uShadowTint * 0.55 + vec3(0.52), vec3(1.0), smoothstep(0.12, 0.58, _lcLightMix));
-                 vec3 _lcLit = _lcBase * mix(_lcShadowMul, uSunColor * 1.12, smoothstep(0.42, 0.92, _lcLightMix)) * _lcEnv;
-                 // Keep subtle ground/front light contrast without allowing back-face flip blackouts
+                 float _lcSunLuma = clamp(dot(uSunColor, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+                 float _lcDayDim = smoothstep(0.45, 0.78, _lcSunLuma);
+                 float _lcEnv = mix(0.24, 0.74, _lcDayDim) + 0.22 * max(_lcNdl * 0.5 + 0.5, 0.0) * _lcDayDim;
+                 // Keep night canopies natural dark green instead of bright blue-purple tint
+                 vec3 _lcNightMul = vec3(0.22, 0.30, 0.26);
+                 vec3 _lcShadowMul = mix(uShadowTint * 0.32 + vec3(0.14), vec3(0.92), smoothstep(0.14, 0.62, _lcLightMix));
+                 vec3 _lcDayMul = mix(_lcShadowMul, uSunColor * 0.85, smoothstep(0.42, 0.92, _lcLightMix));
+                 vec3 _lcLit = _lcBase * mix(_lcNightMul, _lcDayMul, _lcDayDim) * _lcEnv;
                  if (gl_FrontFacing) {
-                   _lcLit = mix(_lcLit, max(outgoingLight * 0.90, _lcLit * 0.68), 0.24);
+                   _lcLit = mix(_lcLit, max(outgoingLight * 0.85, _lcLit * 0.62), 0.22);
                  }
-                 // Subsurface Backlight & Rim Glow strictly on outer sunlit leaves (ao > 0.72)
+                 // Subtle subsurface backlight & rim strictly on sunlit outer leaves
                  float _lcBack = pow(max(dot(_sV, -_lcSunDir), 0.0), 3.0);
                  float _lcOuter = smoothstep(0.72, 0.96, vLeafAO);
                  float _lcRim = pow(clamp(1.0 - max(dot(_sV, _lcN), 0.0), 0.0, 1.0), 2.5);
-                 _lcLit += vec3(1.0, 0.93, 0.74) * uSunColor * (_lcBack * 0.52 + _lcRim * 0.18) * _lcOuter;
+                 _lcLit += vec3(1.0, 0.92, 0.70) * uSunColor * (_lcBack * 0.18 + _lcRim * 0.06) * _lcOuter * _lcDayDim;
                  outgoingLight = _lcLit;`
               : ''
           }
 
           ${
             useStylizedLight
-              ? `// Soft Ghibli warm/cool cel ramp (2-3 gentle steps, cool slate-teal shadows #2f4e5c)
+              ? `// Soft Ghibli warm/cool shading without double-multiplying or milky additive shadow lift
                  float _warmBand = smoothstep(0.10, 0.42, _sNdl);
                  float _coolBand = 1.0 - smoothstep(-0.16, 0.16, _sNdl);
-                 vec3 _sunTintMix = mix(vec3(1.0), uSunColor * 1.15, _warmBand * 0.26);
+                 vec3 _sunTintMix = mix(vec3(1.0), uSunColor * 0.92, _warmBand * 0.22);
                  outgoingLight *= _sunTintMix;
-                 outgoingLight = mix(outgoingLight, outgoingLight * (0.62 + uShadowTint * 0.72) + uShadowTint * 0.055, _coolBand * 0.52);
+                 outgoingLight = mix(outgoingLight, outgoingLight * (0.58 + uShadowTint * 0.45), _coolBand * 0.42);
 
-                 // Strong HD-2D Backlight Rim Light (0.30) separating roofs, flowers, grass & 1.8m figure
+                 // Gentle backlight rim separating silhouettes without chalky white glow
                  float _rim = pow(clamp(1.0 - max(dot(_sV, _sN), 0.0), 0.0, 1.0), 2.8);
                  float _rimBack = max(dot(-_sV, normalize(uSunDir)) * 0.5 + 0.5, 0.0);
-                 outgoingLight += uRimColor * _rim * _rimBack * 0.30;`
+                 outgoingLight += uRimColor * _rim * _rimBack * 0.09;`
               : ''
           }
 
@@ -534,7 +538,7 @@ export function applyStylizedShader(material, opts = {}) {
             useSubsurface
               ? `if (_sDistFocus < uMidRadius) {
                    float _sss = pow(clamp(dot(-_sV, normalize(uSunDir)), 0.0, 1.0), 2.2);
-                   outgoingLight += outgoingLight * uSunColor * _sss * 0.34;
+                   outgoingLight += outgoingLight * uSunColor * _sss * 0.12;
                  }`
               : ''
           }
@@ -569,7 +573,7 @@ export function applyStylizedShader(material, opts = {}) {
                  float _camDistHF = length(cameraPosition - vSWorldPos);
                  float _hMask = 1.0 - smoothstep(uHeightFogBaseY, uHeightFogBaseY + max(8.0, uHeightFogHeight), vSWorldPos.y);
                  float _hfStart = smoothstep(200.0, 580.0, _camDistHF);
-                 float _hfAmt = clamp((1.0 - exp(-uHeightFogDensity * uHeightFogDensity * _camDistHF * _camDistHF * 1.15)) * _hMask * _hfStart, 0.0, 0.44);
+                 float _hfAmt = clamp((1.0 - exp(-uHeightFogDensity * uHeightFogDensity * _camDistHF * _camDistHF * 1.15)) * _hMask * _hfStart, 0.0, 0.28);
                  outgoingLight = mix(outgoingLight, uHeightFogColor, _hfAmt);`
               : ''
           }

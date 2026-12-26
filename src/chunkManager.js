@@ -853,6 +853,23 @@ export function createChunkManager(textures, seed = 4207) {
   let lastGrassCellKey = '';
   let lastLODCellKey = '';
   let activeGrassCount = 0;
+  let grassDirty = false;
+  let legacyTreesHidden = false;
+  let legacyGrassHidden = false;
+  const _nearbyChunks = [];
+  const _LOD_HYSTERESIS = 24.0;
+  const _TREE_HYSTERESIS = 28.0;
+
+  function uploadAttrPrefix(attr, itemCount) {
+    if (!attr || itemCount <= 0) return;
+    if (typeof attr.clearUpdateRanges === 'function' && typeof attr.addUpdateRange === 'function') {
+      attr.clearUpdateRanges();
+      if (itemCount < attr.count) {
+        attr.addUpdateRange(0, itemCount * attr.itemSize);
+      }
+    }
+    attr.needsUpdate = true;
+  }
 
   function fillPool(pool, items) {
     let idx = pool.count;
@@ -871,80 +888,138 @@ export function createChunkManager(textures, seed = 4207) {
   }
 
   function refreshGrassLOD(camPos, force = false) {
+    if (!rootGroup.visible || legacyGrassHidden) return;
     const key = `${Math.floor(camPos.x / 32)}_${Math.floor(camPos.z / 32)}`;
-    if (!force && key === lastGrassCellKey) return;
+    if (!force && !grassDirty && key === lastGrassCellKey) return;
     lastGrassCellKey = key;
 
     grassPools.a.count = 0; grassPools.b.count = 0; grassPools.flower.count = 0; grassPools.reed.count = 0;
-    const nearby = [];
-    for (const ch of data.chunks) {
+    _nearbyChunks.length = 0;
+    const maxR = GRASS_LOD_RADIUS + CHUNK_SIZE * 0.72;
+    for (let i = 0; i < data.chunks.length; i++) {
+      const ch = data.chunks[i];
       const d = Math.hypot(ch.cx - camPos.x, ch.cz - camPos.z);
-      if (d <= GRASS_LOD_RADIUS + CHUNK_SIZE * 0.72) nearby.push({ ch, d });
+      if (d <= maxR) _nearbyChunks.push({ ch, d });
     }
-    nearby.sort((a, b) => a.d - b.d);
+    _nearbyChunks.sort((a, b) => a.d - b.d);
 
-    for (const { ch } of nearby) {
-      ensureChunkGrass(ch, seed);
+    // Time-slice lazy chunk grass generation: max 1 chunk per frame unless forced
+    let builtThisFrame = 0;
+    let remainingUnbuilt = false;
+    for (let i = 0; i < _nearbyChunks.length; i++) {
+      const ch = _nearbyChunks[i].ch;
+      if (!ch.grassLoaded) {
+        if (!force && builtThisFrame >= 1) {
+          remainingUnbuilt = true;
+          continue;
+        }
+        ensureChunkGrass(ch, seed);
+        builtThisFrame++;
+      }
       fillPool(grassPools.a, ch.grassA);
       fillPool(grassPools.b, ch.grassB);
       fillPool(grassPools.flower, ch.flowers);
       fillPool(grassPools.reed, ch.reeds);
     }
+    grassDirty = remainingUnbuilt;
 
     activeGrassCount = 0;
     for (const pool of Object.values(grassPools)) {
       pool.mesh.count = pool.count;
-      pool.mesh.instanceMatrix.needsUpdate = true;
-      pool.colAttr.needsUpdate = true;
-      pool.seedAttr.needsUpdate = true;
+      if (pool.count > 0) {
+        uploadAttrPrefix(pool.mesh.instanceMatrix, pool.count);
+        uploadAttrPrefix(pool.colAttr, pool.count);
+        uploadAttrPrefix(pool.seedAttr, pool.count);
+      }
       activeGrassCount += pool.count;
     }
   }
 
   function refreshWorldLOD(camPos, force = false) {
+    if (!rootGroup.visible) return;
     const key = `${Math.floor(camPos.x / 64)}_${Math.floor(camPos.z / 64)}`;
     if (!force && key === lastLODCellKey) return;
     lastLODCellKey = key;
 
-    // 1. Dual terrain chunk LOD toggle (high-res < 460m, low-res >= 460m, seamless skirts!)
+    // 1. Dual terrain chunk LOD toggle with hysteresis (+24m) to eliminate border thrashing
     for (let i = 0; i < terrainEntries.length; i++) {
       const te = terrainEntries[i];
       const d = Math.hypot(te.cx - camPos.x, te.cz - camPos.z);
-      const useHigh = Boolean(te.highMesh) && d < TERRAIN_LOD_NEAR_DIST;
+      const wasHigh = Boolean(te.highMesh && te.highMesh.visible);
+      const thresh = wasHigh ? TERRAIN_LOD_NEAR_DIST + _LOD_HYSTERESIS : TERRAIN_LOD_NEAR_DIST;
+      const useHigh = Boolean(te.highMesh) && d < thresh;
       if (te.highMesh) te.highMesh.visible = useHigh;
       te.lowMesh.visible = !useHigh;
     }
 
-    // 2. Macro-cell full canopy tree toggle (< TREE_FULL_RADIUS = 420m)
-    const activeCells = [];
-    for (let i = 0; i < treeMacroCells.length; i++) {
-      const mc = treeMacroCells[i];
-      const d = Math.hypot(mc.cx - camPos.x, mc.cz - camPos.z);
-      const showFull = d < TREE_FULL_RADIUS + MACRO_CELL_SIZE * 0.65;
-      mc.group.visible = showFull;
-      if (!showFull) activeCells.push(mc);
-    }
+    // 2. Macro-cell full canopy tree toggle with hysteresis (+28m)
+    if (legacyTreesHidden) {
+      for (let i = 0; i < treeMacroCells.length; i++) {
+        treeMacroCells[i].group.visible = false;
+      }
+      proxyIM.count = 0;
+      proxyIM.visible = false;
+      bushIM.visible = false;
+      shadowMesh.visible = false;
+    } else {
+      const treeEnter = TREE_FULL_RADIUS + MACRO_CELL_SIZE * 0.65;
+      for (let i = 0; i < treeMacroCells.length; i++) {
+        const mc = treeMacroCells[i];
+        const d = Math.hypot(mc.cx - camPos.x, mc.cz - camPos.z);
+        const thresh = mc.group.visible ? treeEnter + _TREE_HYSTERESIS : treeEnter;
+        mc.group.visible = d < thresh;
+      }
 
-    // 3. Populate single InstancedMesh proxyIM for distant trees (420..860m!)
-    let pCount = 0;
-    for (let i = 0; i < proxyRecords.length && pCount < proxyIM.instanceMatrix.count; i++) {
-      const pr = proxyRecords[i];
-      const d = Math.hypot(pr.x - camPos.x, pr.z - camPos.z);
-      if (d < TREE_FULL_RADIUS - 35 || d > TREE_PROXY_RADIUS) continue;
-      dummy.position.set(pr.x, pr.y, pr.z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(pr.sx, pr.sy, pr.sx);
-      dummy.updateMatrix();
-      proxyIM.setMatrixAt(pCount, dummy.matrix);
-      proxyIM.setColorAt(pCount, pr.color);
-      pCount++;
+      // 3. Populate single InstancedMesh proxyIM for distant trees (prefix upload only!)
+      proxyIM.visible = true;
+      bushIM.visible = true;
+      shadowMesh.visible = true;
+      let pCount = 0;
+      for (let i = 0; i < proxyRecords.length && pCount < proxyIM.instanceMatrix.count; i++) {
+        const pr = proxyRecords[i];
+        const d = Math.hypot(pr.x - camPos.x, pr.z - camPos.z);
+        if (d < TREE_FULL_RADIUS - 35 || d > TREE_PROXY_RADIUS) continue;
+        dummy.position.set(pr.x, pr.y, pr.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(pr.sx, pr.sy, pr.sx);
+        dummy.updateMatrix();
+        proxyIM.setMatrixAt(pCount, dummy.matrix);
+        proxyIM.setColorAt(pCount, pr.color);
+        pCount++;
+      }
+      proxyIM.count = pCount;
+      if (pCount > 0) {
+        uploadAttrPrefix(proxyIM.instanceMatrix, pCount);
+        if (proxyIM.instanceColor) uploadAttrPrefix(proxyIM.instanceColor, pCount);
+      }
     }
-    proxyIM.count = pCount;
-    proxyIM.instanceMatrix.needsUpdate = true;
-    if (proxyIM.instanceColor) proxyIM.instanceColor.needsUpdate = true;
-    // Keep understory bushes visible near camera only (avoid distant clutter)
     understoryGroup.visible = camPos.y < 360;
     void PROP_LOD_RADIUS;
+  }
+
+  function setLegacyTreesVisible(visible) {
+    legacyTreesHidden = !visible;
+    for (let i = 0; i < treeMacroCells.length; i++) {
+      treeMacroCells[i].group.visible = visible;
+    }
+    proxyIM.visible = visible;
+    if (!visible) proxyIM.count = 0;
+    bushIM.visible = visible;
+    shadowMesh.visible = visible;
+    lastLODCellKey = '';
+  }
+
+  function setLegacyGrassVisible(visible) {
+    legacyGrassHidden = !visible;
+    for (const pool of Object.values(grassPools)) {
+      pool.mesh.visible = visible;
+      if (!visible) {
+        pool.count = 0;
+        pool.mesh.count = 0;
+      }
+    }
+    if (!visible) activeGrassCount = 0;
+    lastGrassCellKey = '';
   }
 
   function syncAtmosphere(preset, windStrength) {
@@ -984,6 +1059,7 @@ export function createChunkManager(textures, seed = 4207) {
   }
 
   function update(elapsedTime, windStrength, camPos) {
+    if (!rootGroup.visible) return;
     refreshGrassLOD(camPos, false);
     refreshWorldLOD(camPos, false);
 
@@ -1034,6 +1110,10 @@ export function createChunkManager(textures, seed = 4207) {
     data,
     syncAtmosphere,
     refreshGrassLOD: (camPos, force) => { refreshGrassLOD(camPos, force); refreshWorldLOD(camPos, force); },
+    setLegacyTreesVisible,
+    setLegacyGrassVisible,
+    isLegacyTreesHidden: () => legacyTreesHidden,
+    isLegacyGrassHidden: () => legacyGrassHidden,
     update,
     getCounts: () => ({
       chunks: terrainEntries.length,

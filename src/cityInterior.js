@@ -369,7 +369,8 @@ export function createCityInterior(textures, options = {}) {
     }
     if (!tooClose) lampRecords.push(cand);
   }
-  if (lampRecords.length > 0) {
+  const legacyLampsRemoved = options.deferLanterns ? lampRecords.length : 0;
+  if (lampRecords.length > 0 && !options.deferLanterns) {
     const postGeo = trackGeo(new THREE.CylinderGeometry(0.12, 0.16, 4.2, 5));
     postGeo.translate(0, 2.1, 0);
     const headGeo = trackGeo(new THREE.BoxGeometry(0.68, 0.80, 0.68));
@@ -533,6 +534,7 @@ export function createCityInterior(textures, options = {}) {
     treeCount: TREES_LOCAL.length,
     planterCount: planterRecords.length,
     lampPositions: lampRecords,
+    legacyLampsRemoved,
     syncAtmosphere,
     update,
     dispose,

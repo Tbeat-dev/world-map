@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#19232c">
+  <meta name="description" content="Standalone interactive explorer for the Eteru Survival Vigil Square procedural graveyard map.">
+  <meta property="og:title" content="Vigil Square · Eteru Map Explorer">
+  <meta property="og:description" content="Standalone interactive explorer for the Eteru Survival Vigil Square procedural graveyard map.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Vigil Square · Eteru Map Explorer</title>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="./assets/dummy.svg">
+  <link rel="stylesheet" href="./styles/map.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body data-state="loading">
+  <main id="map-stage">
+    <canvas id="map-canvas" data-testid="map-canvas" aria-label="Vigil Square 3D procedural map preview. Use WASD or Arrow keys to move, click ground to drop a meteor crater."></canvas>
+
+    <header class="map-header" aria-label="Map location">
+      <div class="map-title-row">
+        <h1>Vigil Square</h1>
+        <span class="map-badge" id="map-biome-badge">Origin</span>
+      </div>
+      <div class="map-coords" id="map-coords" aria-live="polite">0.0, 0.0 · Cell (0, 0)</div>
+      <div class="map-links">
+        <a href="./index.html" class="map-link">Back to Eteru-ThreeJS-VFX</a>
+        <span aria-hidden="true" class="map-link-sep">·</span>
+        <a href="./vigil-square-map.zip" download="vigil-square-map.zip" class="map-link map-link-download">Download Map ZIP</a>
+      </div>
+    </header>
+
+    <aside class="map-radar" aria-label="Minimap radar">
+      <div class="map-radar-frame">
+        <canvas id="map-minimap" data-testid="map-minimap" width="256" height="256"></canvas>
+      </div>
+      <div class="map-radar-title" id="map-district-title">Vigil Square</div>
+      <div class="map-counts" id="map-counts">0 monuments · 0 trees · 0 shrines</div>
+    </aside>
+
+    <div id="map-toast" class="map-toast" role="status" hidden></div>
+
+    <div id="map-dock-wrap" class="map-dock-wrap">
+      <button type="button" id="btn-dock-toggle" class="map-dock-toggle" aria-expanded="true" aria-controls="map-dock">
+        Hide Controls
+      </button>
+
+      <section id="map-dock" class="map-dock" aria-label="Map explorer and editor controls">
+        <div class="map-tabs-bar">
+          <div class="map-tabs" role="tablist" aria-label="Dock mode">
+            <button type="button" role="tab" id="tab-explore" data-tab="explore" aria-selected="true" aria-controls="panel-explore">Explore</button>
+            <button type="button" role="tab" id="tab-editor" data-tab="editor" aria-selected="false" aria-controls="panel-editor">Map Editor</button>
+          </div>
+          <span class="map-mode-hint" id="map-mode-hint">WASD move · Click ground for meteor · E editor</span>
+        </div>
+
+        <div id="panel-explore" class="map-panel" role="tabpanel" aria-labelledby="tab-explore">
+          <div class="map-dock-row">
+            <div class="map-group">
+              <label for="input-seed">Seed</label>
+              <input id="input-seed" type="number" min="1" max="2147483647" step="1" value="4767">
+              <button type="button" id="btn-apply-seed">Apply</button>
+            </div>
+
+            <div class="map-group">
+              <label for="select-biome">Jump</label>
+              <select id="select-biome">
+                <option value="vigil">Vigil Square (Origin)</option>
+                <option value="lantern">Lantern Court</option>
+                <option value="ashen">Ashen Grove</option>
+                <option value="sunken">Sunken Chapel</option>
+                <option value="royal">Royal Tombs</option>
+                <option value="shrine">Nearest Shrine</option>
+              </select>
+              <button type="button" id="btn-jump">Go</button>
+            </div>
+
+            <div class="map-group">
+              <button type="button" id="btn-camera" aria-pressed="false">Camera: Isometric</button>
+              <button type="button" id="btn-meteor">Meteor (M)</button>
+              <button type="button" id="btn-reset">Reset</button>
+              <button type="button" id="btn-export">Export JSON</button>
+            </div>
+          </div>
+
+          <div class="map-dock-row map-dock-secondary">
+            <div class="map-toggles" role="group" aria-label="Map layers">
+              <label class="map-check"><input type="checkbox" data-layer="paving" checked>Paving</label>
+              <label class="map-check"><input type="checkbox" data-layer="grass" checked>Grass</label>
+              <label class="map-check"><input type="checkbox" data-layer="grove" checked>Grove</label>
+              <label class="map-check"><input type="checkbox" data-layer="ruins" checked>Ruins</label>
+              <label class="map-check"><input type="checkbox" data-layer="mist" checked>Mist</label>
+              <label class="map-check"><input type="checkbox" data-layer="motes" checked>Motes</label>
+              <label class="map-check"><input type="checkbox" data-layer="debug">Grid &amp; AABB</label>
+            </div>
+
+            <div class="map-sliders">
+              <label class="map-slider">
+                <span>Dusk</span>
+                <input id="range-dusk" type="range" min="0" max="1" step="0.02" value="0.08">
+              </label>
+              <label class="map-slider">
+                <span>Zoom</span>
+                <input id="range-zoom" type="range" min="10" max="42" step="0.2" value="19.2">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-editor" class="map-panel" role="tabpanel" aria-labelledby="tab-editor" hidden>
+          <div class="map-dock-row">
+            <div class="map-group map-tool-group" role="group" aria-label="Placement tools">
+              <button type="button" data-tool="crypt" aria-pressed="true">Crypt</button>
+              <button type="button" data-tool="gate" aria-pressed="false">Gate</button>
+              <button type="button" data-tool="graves" aria-pressed="false">Graves</button>
+              <button type="button" data-tool="shrine" aria-pressed="false">Shrine</button>
+              <button type="button" data-tool="pine" aria-pressed="false">Pine</button>
+              <button type="button" data-tool="broad" aria-pressed="false">Broadleaf</button>
+              <button type="button" data-tool="bush" aria-pressed="false">Bush</button>
+            </div>
+
+            <div class="map-group" role="group" aria-label="Edit actions">
+              <button type="button" data-tool="rotate" aria-pressed="false">Rotate</button>
+              <button type="button" data-tool="erase" class="map-btn-danger" aria-pressed="false">Erase</button>
+              <button type="button" id="btn-turn" aria-pressed="false" title="Rotate monument 90 degrees (Q)">Turn 90° (Q)</button>
+            </div>
+          </div>
+
+          <div class="map-dock-row map-dock-secondary">
+            <div class="map-group">
+              <span class="map-inline-label">Leaves</span>
+              <div class="map-swatches" id="editor-swatches" role="group" aria-label="Leaf color palette"></div>
+
+              <label class="map-slider">
+                <span>Size</span>
+                <input id="range-plant-size" type="range" min="0.4" max="1.6" step="0.05" value="0.78">
+              </label>
+
+              <label for="select-snap">Snap</label>
+              <select id="select-snap">
+                <option value="0">Off</option>
+                <option value="0.5" selected>0.5m</option>
+                <option value="1">1m</option>
+                <option value="2">2m</option>
+              </select>
+            </div>
+
+            <div class="map-group">
+              <button type="button" id="btn-undo" disabled>Undo</button>
+              <button type="button" id="btn-blank" class="map-btn-danger">Blank Map</button>
+              <button type="button" id="btn-import">Import JSON</button>
+              <button type="button" id="btn-export-custom">Export Custom JSON</button>
+              <input id="input-import-json" type="file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module" src="./src/map/mapApp.js"></script>
+</body>
+</html>
